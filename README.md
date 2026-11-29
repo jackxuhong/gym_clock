@@ -1,15 +1,47 @@
 # GymClock (健身计时器)
 
-A workout clock and interval timer for a spare Samsung ATIV Smart PC 500T (Windows 8.1, Atom, 32-bit), readable from
-across a home gym. Same stack as the bike console (`echelon_win`): one full-screen C++ Direct2D exe, fully offline,
-no account. English and Simplified Chinese.
+A workout clock and interval timer, readable from across a home gym. It was built for an old Windows 8.1 tablet
+(Samsung ATIV Smart PC 500T, Atom Z2760, 32-bit), but it runs on any Windows 8.1, 10 or 11 PC, 32-bit or 64-bit.
+It's one small full-screen exe that only uses what comes with Windows: Direct2D for drawing, SAPI for the voice,
+WinHTTP for updates. It needs no runtime, framework, app store or account, and works fully offline. The screen
+scales to any resolution and is designed for touch, a mouse or both. English and Simplified Chinese.
+
+It has been used on the 8.1 tablet and on Windows 11, and CI builds it and runs its self-checks on Windows Server 2022.
+Same stack as the bike console, [echelon_win](https://github.com/jackxuhong/echelon_win).
+
+## Screenshots
+
+| | |
+|---|---|
+| ![Home: the clock and the timer modes](docs/screenshots/home.png) | ![Setting up an interval workout](docs/screenshots/intervals-setup.png) |
+| **Home:** a wall clock, and a tap to start any timer | **Intervals:** named work and rest steps, rounds and sets |
+| ![Tabata, work](docs/screenshots/tabata-work.png) | ![Tabata, rest](docs/screenshots/tabata-rest.png) |
+| **Work:** huge digits, the round, and how far through the step | **Rest:** a different colour, and what's next |
+| ![Strength: set 2 of 4](docs/screenshots/strength.png) | ![Tabata in Chinese](docs/screenshots/tabata-zh.png) |
+| **Strength:** a big Set done button, reps and weight logged | **中文:** every screen in English or Simplified Chinese |
+
+(Drawn by the app itself with `--shot`.)
+
+## Why
+
+Old tablets and laptops usually end up in a drawer or in landfill. They still work, but they can't keep up with
+today's apps. A gym clock doesn't need much: big digits, a beep and a screen that stays on. This project gives a 2012
+tablet a second life as a dedicated, always-ready gym clock, so nobody has to buy a new one. Every device reused is
+one less piece of e-waste and one less new gadget to make, ship and eventually throw away. 🌍♻️
+
+If you have an old Windows tablet or laptop collecting dust, try it before you recycle it.
+
+## What it does
 
 Phase 1 is done: Stopwatch (with laps), Countdown, AMRAP (round counter), EMOM, Tabata, custom Intervals (named work
 and rest steps, rounds, sets, rest between sets), quick Rest (30/60/90/120 s), a wall clock on the home screen, and
 Strength sessions (profile, exercise, sets, rest, big **Set done** button, reps and weight per set, several exercises
 per session, logged to CSV). Presets are saved locally with no limit, and six built-in ones can be edited. There are
-countdown beeps, a round tone and a final buzzer, each with its own volume, plus optional spoken cues. The screen stays
-on, and a workout in progress resumes with the right time left after a crash or restart.
+countdown beeps, a next-step tone and a final buzzer, each with its own volume, and each can be spoken instead (see
+[Voices](#voices)). The screen stays on, and a workout in progress resumes with the right time left after a crash or
+restart.
+
+## Files
 
 - `src/engine.h`: the interval engine every mode runs on (monotonic timestamps, so no drift), and strength sessions
 - `src/i18n.cpp`: strings from `lang\*.txt`, with English fallback, `{0}` placeholders and `.one`/`.other` plurals
