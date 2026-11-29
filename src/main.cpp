@@ -502,19 +502,19 @@ static wstring trimmed(wstring s) {
 static void setScreen(Screen s);
 static void openSetup(const Plan& p, int presetIdx);
 
-static void clockParts(wstring* hm, wstring* ampm) {
+static void clockParts(wstring* hms, wstring* ampm) {
     SYSTEMTIME t;
     GetLocalTime(&t);
-    if (g_shot) { t.wHour = 18; t.wMinute = 25; t.wYear = 2026; t.wMonth = 11; t.wDay = 29; t.wDayOfWeek = 0; }
+    if (g_shot) { t.wHour = 18; t.wMinute = 25; t.wSecond = 7; t.wYear = 2026; t.wMonth = 11; t.wDay = 29; t.wDayOfWeek = 0; }
     wchar_t b[16];
-    if (g_set.h24) { swprintf(b, 16, L"%02d:%02d", t.wHour, t.wMinute); ampm->clear(); }
+    if (g_set.h24) { swprintf(b, 16, L"%02d:%02d:%02d", t.wHour, t.wMinute, t.wSecond); ampm->clear(); }
     else {
-        swprintf(b, 16, L"%d:%02d", (t.wHour + 11) % 12 + 1, t.wMinute);
+        swprintf(b, 16, L"%d:%02d:%02d", (t.wHour + 11) % 12 + 1, t.wMinute, t.wSecond);
         wchar_t a[16] = {};
         GetTimeFormatEx(tr(L"locale").c_str(), 0, &t, L"tt", a, 16);
         *ampm = a;
     }
-    *hm = b;
+    *hms = b;
 }
 static wstring longDate() {
     SYSTEMTIME t;
@@ -532,7 +532,8 @@ static void drawHome() {
     text(longDate(), rc(27, 0, x - 16, BAR), 30, MUTE, SEMI);
     wstring hm, ampm;
     clockParts(&hm, &ampm);
-    float size = 300, tw = digitsWidth(hm, size), aw = ampm.empty() ? 0 : textWidth(ampm, 56, SEMI) + 24;
+    float aw = ampm.empty() ? 0 : textWidth(ampm, 56, SEMI) + 24, size = std::min(300.f, 300 * (W - 82 - aw) / digitsWidth(hm, 300));
+    float tw = digitsWidth(hm, size);
     float left = (W - tw - aw) / 2;
     digits(hm, rc(left, BAR + 20, left + tw, 540), size, kDigit[g_set.digit], 0);
     if (!ampm.empty()) text(ampm, rc(left + tw + 24, 300, left + tw + aw, 460), 56, MUTE, SEMI, 0, 2);
@@ -1277,8 +1278,8 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_TIMER: {
         timerTick();
         speechTick();
-        bool live = g_screen == RUN || (g_screen == LIFT && g_run.session.resting);
-        if (live || ++ticks % 10 == 0) InvalidateRect(hwnd, nullptr, FALSE);  // the clock screens only change once a second
+        bool live = g_screen == HOME || g_screen == RUN || (g_screen == LIFT && g_run.session.resting);
+        if (live || ++ticks % 10 == 0) InvalidateRect(hwnd, nullptr, FALSE);  // the rest only change once a second
         if (updateState() == Update::Installing) PostQuitMessage(0);  // install.cmd /update is waiting for us to go
         return 0;
     }
