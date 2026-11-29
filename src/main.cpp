@@ -196,12 +196,27 @@ static float textWidth(const wstring& s, float size, DWRITE_FONT_WEIGHT w, bool 
     l->GetMetrics(&m);
     return m.widthIncludingTrailingWhitespace;
 }
+// Width of each character of a time: every digit gets a cell as wide as the widest one, so the time doesn't shift as
+// the digits change (Segoe UI's digits aren't all the same width).
+static float charWidth(wchar_t ch, float size) {
+    static float cell = 0;  // widest digit at size 100; widths scale with size
+    if (!cell)
+        for (wchar_t d = L'0'; d <= L'9'; d++) cell = std::max(cell, textWidth(wstring(1, d), 100, SEMI, true));
+    return ch >= L'0' && ch <= L'9' ? cell * size / 100 : textWidth(wstring(1, ch), size, SEMI, true);
+}
+static float digitsWidth(const wstring& s, float size) { float w = 0; for (wchar_t ch : s) w += charWidth(ch, size); return w; }
 // Big timer digits, shrunk to fit the width. Their box is the cap height, so the digits sit centred in `r`.
 static void digits(const wstring& s, D2D1_RECT_F r, float size, UINT32 c, int align = 1) {
-    float tw = textWidth(s, size, SEMI, true), avail = r.right - r.left;
-    if (tw > avail) size *= avail / tw;
+    float tw = digitsWidth(s, size), avail = r.right - r.left;
+    if (tw > avail) { size *= avail / tw; tw = avail; }
     float cy = (r.top + r.bottom) / 2, half = size * 0.62f;  // Segoe UI's line box is taller than its digits
-    R->DrawText(s.c_str(), (UINT32)s.size(), fmt(size, SEMI, align, 1, true), rc(r.left, cy - half, r.right, cy + half + size * 0.06f), br(c));
+    float x = align == 0 ? r.left : align == 1 ? (r.left + r.right - tw) / 2 : r.right - tw;
+    for (wchar_t ch : s) {
+        float w = charWidth(ch, size);
+        float pad = size * 0.1f;  // centred, so the slack only stops rounding from trimming the glyph to "…"
+        R->DrawText(&ch, 1, fmt(size, SEMI, 1, 1, true), rc(x - pad, cy - half, x + w + pad, cy + half + size * 0.06f), br(c));
+        x += w;
+    }
 }
 static wstring clock(long long ms) {  // whole seconds as m:ss or h:mm:ss
     long long t = ms / 1000;
@@ -434,7 +449,7 @@ static void drawHome() {
     text(longDate(), rc(27, 0, x - 16, BAR), 30, MUTE, SEMI);
     wstring hm, ampm;
     clockParts(&hm, &ampm);
-    float size = 300, tw = textWidth(hm, size, SEMI, true), aw = ampm.empty() ? 0 : textWidth(ampm, 56, SEMI) + 24;
+    float size = 300, tw = digitsWidth(hm, size), aw = ampm.empty() ? 0 : textWidth(ampm, 56, SEMI) + 24;
     float left = (W - tw - aw) / 2;
     digits(hm, rc(left, BAR + 20, left + tw, 540), size, kDigit[g_set.digit], 0);
     if (!ampm.empty()) text(ampm, rc(left + tw + 24, 300, left + tw + aw, 460), 56, MUTE, SEMI, 0, 2);
