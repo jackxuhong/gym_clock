@@ -1,0 +1,136 @@
+# GymClock 界面文字：简体中文。缺少的键会显示英文。
+lang.name = 中文（简体）
+locale = zh-CN
+font = Noto Sans SC
+# SAPI 语言代码：804 为简体中文（需要安装中文语音，例如 Microsoft Huihui）
+tts = 804
+
+app.name = 健身计时器
+btn.back = 返回
+btn.cancel = 取消
+btn.delete = 删除
+btn.end = 结束
+btn.exit = 退出
+btn.finish = 完成
+btn.home = 主页
+btn.pause = 暂停
+btn.restart = 重新开始
+btn.resume = 继续
+btn.skip = 跳过
+btn.start = 开始
+
+home.presets = 预设
+home.settings = 设置
+
+mode.stopwatch = 秒表
+mode.countdown = 倒计时
+mode.amrap = AMRAP
+mode.emom = EMOM
+mode.tabata = Tabata
+mode.custom = 间歇训练
+mode.rest = 休息
+mode.strength = 力量训练
+
+phase.warmup = 热身
+phase.work = 训练
+phase.rest = 休息
+
+preset.tabata = 经典 Tabata
+preset.emom10 = EMOM 10 分钟
+preset.amrap20 = AMRAP 20 分钟
+preset.ladder = 冲刺阶梯
+preset.boxing = 拳击回合
+preset.core = 核心循环
+
+field.warmup = 热身
+field.time = 时长
+field.interval = 每轮
+field.work = 训练
+field.rest = 休息
+field.rounds = 轮数
+field.sets = 组数
+field.setrest = 组间休息
+
+setup.name = 名称（保存为预设）
+setup.save = 保存预设
+setup.saved = 已保存到预设
+setup.saveerr = 无法保存。请确认 Data 文件夹没有被其他程序占用。
+setup.needname = 请先输入名称
+setup.off = 关
+setup.countsup = 正计时
+setup.total = 共 {0}
+setup.more = 还有 {0} 步
+setup.stepname = 名称（可选）
+setup.addwork = + 训练
+setup.addrest = + 休息
+rest.pick = 点一个时间开始休息
+
+run.round = 第 {0}/{1} 轮
+run.set = 第 {0}/{1} 组
+run.rounds = {0} 轮
+run.next = 下一步：{0} {1}
+run.last = 最后一步
+run.lap = 第 {0} 圈：{1}
+run.lapbtn = 计圈
+run.addround = +1 轮
+run.paused = 已暂停
+
+done.title = 训练完成
+done.time = 总时间
+done.rounds = {0} 轮
+done.laps = {0} 圈
+
+presets.none = 还没有预设。设置好训练后点“保存预设”。
+
+lift.profile = 谁在训练
+lift.exercise = 动作
+lift.sofar = 本次训练
+lift.sets = {0} 组
+lift.badprofile = 请输入名字：最多 24 个字，不能包含 \ / : * ? " < > |
+lift.needexercise = 请输入或选择一个动作
+lift.end = 结束训练
+lift.setof = 第 {0} 组，共 {1} 组
+lift.setnow = 第 {0} 组
+lift.of = 共 {0} 组
+lift.prev = 第 {0} 组：{1}
+lift.setval = {0} 次 × {1} 公斤
+lift.repsonly = {0} 次
+lift.reps = 次数
+lift.weight = 重量（公斤）
+lift.setdone = 本组完成
+lift.skiprest = 跳过休息
+lift.addrest = +30 秒
+lift.complete = {0} 完成
+lift.next = 下一个动作
+lift.finish = 结束训练
+lift.saved = 已保存到 {0} 的记录
+lift.saveerr = 无法保存记录。请确认 Data 文件夹没有被其他程序占用。
+lift.summary = {0} 的训练
+
+set.language = 语言
+set.clock = 时钟
+set.h24 = 24 小时制
+set.h12 = 12 小时制
+set.digits = 数字颜色
+set.volbeep = 倒数提示音
+set.volround = 换轮提示音
+set.volbuzz = 结束蜂鸣
+set.speech = 语音提示
+set.on = 开
+set.off = 关
+speech.novoice = 未安装中文语音，只使用提示音。
+
+cue.halfway = 已过一半
+cue.lastround = 最后一轮
+cue.done = 训练完成
+cue.startset = 开始第 {0} 组
+
+dlg.exit = 退出健身计时器？
+dlg.exitbody = 平板会回到 Windows 桌面。
+dlg.delete = 删除“{0}”？
+dlg.deletebody = 预设将被永久删除。
+dlg.endsession = 结束本次训练？
+dlg.endsessionbody = 已完成的组会被保存。
+
+shot.bench = 卧推
+shot.squat = 深蹲

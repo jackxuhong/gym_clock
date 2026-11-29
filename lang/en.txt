@@ -1,0 +1,145 @@
+# GymClock strings: English. Every language falls back to this file.
+# key = value. {0} {1} are filled in by the app; keys ending .one/.other are picked by the count.
+# To add a language, copy this file to lang\<code>.txt (for example zh-Hant.txt) and translate the values.
+lang.name = English
+locale = en-US
+# UI font family: a font in fonts\ next to the exe, or an installed one
+font = Segoe UI
+# SAPI language id (hex) for spoken cues: 409 is US English
+tts = 409
+
+app.name = GymClock
+btn.back = Back
+btn.cancel = Cancel
+btn.delete = Delete
+btn.end = End
+btn.exit = Exit
+btn.finish = Finish
+btn.home = Home
+btn.pause = Pause
+btn.restart = Restart
+btn.resume = Resume
+btn.skip = Skip
+btn.start = Start
+
+home.presets = Presets
+home.settings = Settings
+
+mode.stopwatch = Stopwatch
+mode.countdown = Countdown
+mode.amrap = AMRAP
+mode.emom = EMOM
+mode.tabata = Tabata
+mode.custom = Intervals
+mode.rest = Rest
+mode.strength = Strength
+
+phase.warmup = Warm-up
+phase.work = Work
+phase.rest = Rest
+
+preset.tabata = Classic Tabata
+preset.emom10 = EMOM 10
+preset.amrap20 = AMRAP 20
+preset.ladder = Sprint ladder
+preset.boxing = Boxing rounds
+preset.core = Core circuit
+
+field.warmup = Warm-up
+field.time = Time
+field.interval = Every
+field.work = Work
+field.rest = Rest
+field.rounds = Rounds
+field.sets = Sets
+field.setrest = Rest between sets
+
+setup.name = NAME (TO SAVE AS A PRESET)
+setup.save = Save preset
+setup.saved = Saved to presets
+setup.saveerr = Couldn't save. Check the Data folder isn't open elsewhere.
+setup.needname = Give it a name first
+setup.off = Off
+setup.countsup = counts up
+setup.total = Total {0}
+setup.more.one = and {0} more step
+setup.more.other = and {0} more steps
+setup.stepname = Name (optional)
+setup.addwork = + Work
+setup.addrest = + Rest
+rest.pick = Tap a time to start resting
+
+run.round = Round {0}/{1}
+run.set = Set {0}/{1}
+run.rounds.one = {0} round
+run.rounds.other = {0} rounds
+run.next = Next: {0} {1}
+run.last = Last step
+run.lap = Lap {0}: {1}
+run.lapbtn = Lap
+run.addround = +1 round
+run.paused = Paused
+
+done.title = Workout complete
+done.time = TOTAL TIME
+done.rounds.one = {0} round
+done.rounds.other = {0} rounds
+done.laps.one = {0} lap
+done.laps.other = {0} laps
+
+presets.none = No presets yet. Set up a workout and tap Save preset.
+
+lift.profile = WHO'S LIFTING
+lift.exercise = EXERCISE
+lift.sofar = THIS SESSION
+lift.sets.one = {0} set
+lift.sets.other = {0} sets
+lift.badprofile = Type a name: up to 24 letters, without \ / : * ? " < > |
+lift.needexercise = Type or pick an exercise
+lift.end = End session
+lift.setof = Set {0} of {1}
+lift.setnow = Set {0}
+lift.of = of {0}
+lift.prev = Set {0}: {1}
+lift.setval = {0} × {1} kg
+lift.repsonly = {0} reps
+lift.reps = REPS
+lift.weight = WEIGHT (KG)
+lift.setdone = Set done
+lift.skiprest = Skip rest
+lift.addrest = +30 s
+lift.complete = {0} done
+lift.next = Next exercise
+lift.finish = Finish session
+lift.saved = Saved to {0}'s log
+lift.saveerr = Couldn't save to the log. Check the Data folder isn't open elsewhere.
+lift.summary = {0}'s session
+
+set.language = Language
+set.clock = Clock
+set.h24 = 24 hour
+set.h12 = 12 hour
+set.digits = Digit colour
+set.volbeep = Countdown beeps
+set.volround = Round tone
+set.volbuzz = Final buzzer
+set.speech = Spoken cues
+set.on = On
+set.off = Off
+speech.novoice = No voice for this language is installed, so cues are beeps only.
+
+cue.halfway = Halfway
+cue.lastround = Last round
+cue.done = Workout complete
+cue.startset = Start set {0}
+
+dlg.exit = Exit GymClock?
+dlg.exitbody = The tablet goes back to the Windows desktop.
+dlg.delete = Delete "{0}"?
+dlg.deletebody = The preset is removed for good.
+dlg.endsession = End this session?
+dlg.endsessionbody = Sets done so far are saved.
+
+# only used for screenshots
+shot.bench = Bench press
+shot.squat = Squat

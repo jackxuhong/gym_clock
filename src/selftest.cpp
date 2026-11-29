@@ -1,0 +1,154 @@
+﻿// Self-checks for the engine, strings and store. build.cmd runs this after every build.
+#include "engine.h"
+#include "i18n.h"
+#include "store.h"
+#include <windows.h>
+#include <stdio.h>
+#include <filesystem>
+
+namespace fs = std::filesystem;
+using std::wstring;
+static int fails = 0;
+#define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); fails++; } } while (0)
+
+static void write(const fs::path& p, const wchar_t* s) {
+    FILE* f = _wfopen(p.c_str(), L"w, ccs=UTF-8");
+    fputws(s, f);
+    fclose(f);
+}
+
+int main() {
+    {   // a 60 minute countdown ends at exactly 60:00 however ragged the ticks are: no drift
+        Plan p = defaultPlan(Mode::Countdown);
+        p.warmup = 0;
+        p.work = 3600;
+        Timer t;
+        long long now = 5000;
+        t.start(expand(p), now);
+        int moved = 0;
+        while (!t.done() && now < 5000 + 3700000) { now += 97 + now % 23; moved += t.update(now); }  // uneven, late ticks
+        CHECK(moved == 1 && t.stepStart == 3600000 && now - 5000 >= 3600000 && now - 5000 < 3600000 + 120);
+    }
+    {   // pause doesn't count, skip moves on, update passes several steps at once
+        Plan p = defaultPlan(Mode::Tabata);  // 10 warm-up, 8 x (20 work, 10 rest), no rest after the last
+        auto v = expand(p);
+        CHECK(v.size() == 1 + 8 + 7 && v[0].kind == Kind::Warmup && v.back().kind == Kind::Work && v.back().round == 8);
+        CHECK(totalSecs(v) == 10 + 8 * 20 + 7 * 10);
+        Timer t;
+        t.start(v, 0);
+        CHECK(t.update(9999) == 0 && t.idx == 0 && t.left(9999) == 1);
+        t.pause(5000);
+        CHECK(t.update(60000) == 0 && t.left(60000) == 5000);  // frozen while paused
+        t.resume(60000);
+        CHECK(t.update(65000) == 1 && t.idx == 1 && t.cur()->kind == Kind::Work && t.cur()->round == 1);
+        t.skip(70000);  // 5 s into work 1
+        CHECK(t.idx == 2 && t.cur()->kind == Kind::Rest && t.inStep(70000) == 0);
+        CHECK(t.update(70000 + 10000 + 20000 + 1) == 2 && t.idx == 4);  // rest, work 2 done; into rest 2
+        t.start(v, 0);  // restart
+        CHECK(t.idx == 0 && !t.paused());
+    }
+    {   // restore after a restart: running time goes on by the wall clock, paused time doesn't
+        Plan p = defaultPlan(Mode::Emom);
+        Timer t;
+        t.restore(expand(p), 3, 190000, 200000, false, 25000, 777);  // step 3 began at 190 s; saved at 200 s; back 25 s later
+        CHECK(t.idx == 3 && t.inStep(777) == 35000 && !t.paused());
+        t.restore(expand(p), 3, 190000, 200000, false, 200000, 777);  // away 200 s: 3 steps further on
+        CHECK(t.idx == 6 && t.inStep(777) == 400000 - 370000);
+        t.restore(expand(p), 3, 190000, 200000, true, 500000, 777);
+        CHECK(t.idx == 3 && t.paused() && t.inStep(99999) == 10000);
+        t.restore(expand(p), 3, 190000, 200000, false, -50000, 777);  // clock went back: ignore it
+        CHECK(t.inStep(777) == 10000);
+    }
+    {   // custom: steps x rounds x sets, rest between sets, stopwatch counts up
+        Plan p = defaultPlan(Mode::Custom);
+        p.warmup = 0;
+        p.rounds = 2;
+        p.sets = 2;
+        p.setRest = 90;
+        p.custom = { { Kind::Work, 30, L"Sprint" }, { Kind::Rest, 15 } };
+        auto v = expand(p);
+        CHECK(v.size() == 3 + 1 + 3 && v[0].name == L"Sprint" && v[0].set == 1 && v[3].secs == 90 && v[4].set == 2 && v.back().kind == Kind::Work);
+        p.sets = 1;
+        CHECK(expand(p)[0].sets == 0);
+        auto s = expand(defaultPlan(Mode::Stopwatch));
+        CHECK(s.size() == 2 && s[1].secs == 0 && totalSecs(s) == 0);
+        Timer t;
+        t.start(s, 0);
+        CHECK(t.update(999999999) == 1 && t.idx == 1);  // the warm-up ends; the count-up never does
+        t.skip(1000000);
+        CHECK(t.done() && t.stepStart == 1000000);
+        CHECK(expand(defaultPlan(Mode::Rest)).size() == 1);  // no warm-up before a rest
+    }
+
+    fs::path dir = fs::temp_directory_path() / L"gymclock_selftest";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir / L"lang");
+    {   // strings: placeholders, plurals, English fallback, logging
+        write(dir / L"lang" / L"en.txt", L"# comment\nlang.name = English\nhi = Hello {0}, {1}\nrounds.one = {0} round\nrounds.other = {0} rounds\nonly.en = Only English\n");
+        write(dir / L"lang" / L"zh-Hans.txt", L"lang.name = ä¸­æ–‡\nhi = {1}ï¼Œä½ å¥½ {0}\nrounds = {0} è½®\n");
+        auto langs = langList((dir / L"lang").wstring());
+        CHECK(langs.size() == 2);
+        CHECK(langMatch(langs, L"zh-CN") == L"zh-Hans" && langMatch(langs, L"zh-TW") == L"zh-Hans" && langMatch(langs, L"en-GB") == L"en");
+        CHECK(langMatch(langs, L"fr-FR") == L"en");
+        wstring log = (dir / L"log.txt").wstring();
+        CHECK(langLoad((dir / L"lang").wstring(), L"en", log));
+        CHECK(tr(L"hi", { L"Jack", L"Sun" }) == L"Hello Jack, Sun" && trn(L"rounds", 1) == L"1 round" && trn(L"rounds", 3) == L"3 rounds");
+        langLoad((dir / L"lang").wstring(), L"zh-Hans", log);
+        CHECK(langCode() == L"zh-Hans" && tr(L"hi", { L"Jack", L"Sun" }) == L"Sunï¼Œä½ å¥½ Jack");  // word order from the file
+        CHECK(trn(L"rounds", 1) == L"1 è½®" && tr(L"only.en") == L"Only English" && tr(L"nope") == L"nope");
+        CHECK(fs::exists(log));
+        langLoad((dir / L"lang").wstring(), L"xx", log);
+        CHECK(langCode() == L"en");
+    }
+    storeInit((dir / L"Data").wstring());
+    {   // presets: built-ins the first time, then round trip with a hand-edit-proof parser
+        auto v = loadPresets();
+        CHECK(v.size() == builtinPresets().size() && v[3].key == L"preset.ladder" && v[3].custom.size() == 6);
+        Plan p = defaultPlan(Mode::Custom);
+        p.name = L"Mine | with = signs";
+        p.custom = { { Kind::Work, 45, L"Push|ups" }, { Kind::Rest, 15 } };
+        v.push_back(p);
+        CHECK(savePresets(v));
+        auto w = loadPresets();
+        CHECK(w.size() == v.size() && w.back().name == p.name && w.back().custom.size() == 2 && w.back().custom[0].name == L"Push|ups");
+        CHECK(w.back().custom[1].kind == Kind::Rest && w.back().custom[1].secs == 15 && w.back().rounds == 3);
+    }
+    {   // the workout in progress survives a restart
+        Running r;
+        r.kind = Running::WORKOUT;
+        r.plan = defaultPlan(Mode::Amrap);
+        r.timer.start(expand(r.plan), 1000);
+        r.amrapRounds = 4;
+        CHECK(saveRunning(r, 1000 + 60000, 5000000));  // 60 s in
+        Running q;
+        CHECK(loadRunning(q, 42, 5000000 + 30000));     // back 30 s later, on a fresh tick clock
+        CHECK(q.kind == Running::WORKOUT && q.plan.mode == Mode::Amrap && q.amrapRounds == 4 && q.timer.idx == 1 && q.timer.inStep(42) == 80000);
+        Running s;
+        s.kind = Running::STRENGTH;
+        s.session.profile = L"Jack";
+        s.session.lifts = { { L"Bench press", 4, 60 } };
+        s.session.log = { { 0, 8, 62.5 } };
+        s.session.resting = true;
+        CHECK(saveRunning(s, 0, 0));
+        CHECK(loadRunning(q, 0, 0) && q.kind == Running::STRENGTH && q.session.lifts[0].name == L"Bench press" && q.session.log[0].kg == 62.5);
+        clearRunning();
+        CHECK(!loadRunning(q, 0, 0));
+    }
+    {   // strength log
+        CHECK(validProfile(L"Jack") && validProfile(L"å°æ˜Ž") && !validProfile(L"") && !validProfile(L"a/b") && !validProfile(L"con"));
+        CHECK(!validProfile(L"Com1.txt") && !validProfile(L"dot.") && !validProfile(L"1234567890123456789012345"));
+        CHECK(csvField(L"a,b") == L"\"a,b\"" && csvField(L"say \"hi\"") == L"\"say \"\"hi\"\"\"" && csvField(L"plain") == L"plain");
+        auto f = csvFields(L"2026-11-29,07:00,\"Press, \"\"close\"\"\",1,8,60,90");
+        CHECK(f.size() == 7 && f[2] == L"Press, \"close\"" && f[3] == L"1");
+        CHECK(saveLift(L"Jack", 13410000000000LL, { L"Bench, flat", 2, 60 }, { { 0, 8, 60 }, { 0, 0, 0 } }));
+        CHECK(saveLift(L"Jack", 13410000000000LL, { L"Squat", 1, 90 }, { { 1, 5, 100 } }));
+        CHECK(saveLift(L"Jack", 13410000000000LL, { L"Bench, flat", 1, 60 }, { { 2, 8, 62.5 } }));
+        auto r = recentLifts(L"Jack", 8);
+        CHECK(r.size() == 2 && r[0] == L"Bench, flat" && r[1] == L"Squat");
+        CHECK(listProfiles().size() == 1 && listProfiles()[0] == L"Jack");
+    }
+    fs::remove_all(dir, ec);
+    printf(fails ? "%d self-check(s) failed\n" : "self-checks passed\n", fails);
+    return fails ? 1 : 0;
+}
