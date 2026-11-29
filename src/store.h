@@ -4,6 +4,7 @@
 //   running.txt    the workout or strength session in progress, so a restart picks it up
 //   Strength\<profile>.csv   one row per set
 #pragma once
+#include <map>
 #include <string>
 #include <vector>
 #include "engine.h"
@@ -17,6 +18,7 @@ struct Settings {
     bool h24 = true;
     int volBeep = 7, volRound = 7, volBuzz = 8;  // 0-10
     bool speech = true;
+    std::map<std::wstring, std::wstring> voice;  // language code -> chosen voice's name; none: the first one
 };
 Settings loadSettings();
 bool saveSettings(const Settings& s);

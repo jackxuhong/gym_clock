@@ -35,8 +35,17 @@ itself. To publish a release, go to the **Actions** tab, pick **release**, then 
 Data goes in `Data\` in the install folder: `settings.txt`, `presets.txt`, `running.txt` (the workout in progress), and
 `Strength\<profile>.csv` (one row per set).
 
-For spoken cues in Chinese, the tablet needs a Chinese desktop voice (Microsoft Huihui, which comes with the Chinese
-language pack). Without one, the app uses beeps and says so on the home and settings screens.
+## Voices
+
+Spoken cues use the Windows desktop voices installed for the current language. Choose one in Settings → Spoken cues,
+where tapping a voice plays a sample. Windows 8.1 has David and Zira for US English. More voices come with language
+packs: Control Panel → Language → Add a language, then Options → Download and install language pack.
+
+- Chinese: add 中文(简体) → Chinese (Simplified, PRC) for Microsoft Huihui.
+- UK English: add English (United Kingdom) for Microsoft Hazel.
+
+Restart the app after installing one. Without a voice for the language, the app uses beeps and says so on the home and
+settings screens.
 
 ## Development
 

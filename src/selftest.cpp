@@ -103,6 +103,16 @@ int main() {
         CHECK(langCode() == L"en");
     }
     storeInit((dir / L"Data").wstring());
+    {   // settings, with a voice chosen per language
+        Settings s;
+        s.lang = L"zh-Hans";
+        s.volBeep = 3;
+        s.voice[L"en"] = L"Microsoft Zira Desktop";
+        s.voice[L"zh-Hans"] = L"Microsoft Huihui Desktop";
+        CHECK(saveSettings(s));
+        Settings t = loadSettings();
+        CHECK(t.lang == L"zh-Hans" && t.volBeep == 3 && t.voice.size() == 2 && t.voice[L"en"] == L"Microsoft Zira Desktop" && t.voice[L"zh-Hans"] == L"Microsoft Huihui Desktop");
+    }
     {   // presets: built-ins the first time, then round trip with a hand-edit-proof parser
         auto v = loadPresets();
         CHECK(v.size() == builtinPresets().size() && v[3].key == L"preset.ladder" && v[3].custom.size() == 6);

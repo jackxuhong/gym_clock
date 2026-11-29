@@ -59,12 +59,12 @@ static float g_alpha = 1, g_scale = 1, g_ox = 0, g_oy = 0;
 // ---- app state
 enum Screen { HOME, SETUP, RUN, DONE, PRESETS, SETTINGS, LIFT_SETUP, LIFT, LIFT_SUMMARY };
 enum Btn { B_NONE, B_EXIT, B_EXIT_YES, B_NO, B_SETTINGS, B_PRESETS, B_BACK, B_HOME, B_START, B_SAVE, B_DELETE, B_DEL_YES,
-           B_PAUSE, B_RESUME, B_SKIP, B_RESTART, B_END, B_LAP, B_ROUND, B_H24, B_H12, B_SPEECH, B_ADD_WORK, B_ADD_REST,
+           B_PAUSE, B_RESUME, B_SKIP, B_RESTART, B_END, B_LAP, B_ROUND, B_H24, B_H12, B_SPEECH, B_SPEECH_OFF, B_ADD_WORK, B_ADD_REST,
            B_SETDONE, B_REST_SKIP, B_REST_ADD, B_NEXT_LIFT, B_FINISH, B_END_SESSION, B_END_YES, B_UPD_YES, B_UPD_NO,
            B_REPS_DEC, B_REPS_INC, B_KG_DEC, B_KG_INC,
            B_MODE = 100,   // + Mode; + kModes is Strength
            B_FIELD = 200,  // + field * 2 (+1 for up)
-           B_LANG = 300, B_COLOR = 340, B_VOL = 360, B_QUICK = 380,
+           B_LANG = 300, B_COLOR = 340, B_VOL = 360, B_QUICK = 380, B_VOICE = 390,
            B_SKIND = 400, B_SNAME = 420, B_SDEC = 440, B_SINC = 460, B_SDEL = 480,  // + custom step
            B_PROF = 500, B_RECENT = 600,
            B_PROW = 1000, B_PSTART = 3000 };  // + preset
@@ -340,23 +340,61 @@ static void play(Sound s) {
     if (!g_shot && vol > 0) PlaySoundW((LPCWSTR)g_wav[s].data(), nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
 }
 
-// ---- speech: the system voice for the language (its "tts" key, a SAPI language id); none installed -> beeps only
+// ---- speech: the installed voices for the language (its "tts" key, a SAPI language id; any voice with the same main
+// language counts, so a UK voice is an English one). The one chosen in Settings, else the first. None -> beeps only.
+struct Voice { wstring name; ComPtr<ISpObjectToken> tok; };
 static ComPtr<ISpVoice> g_voice;
+static std::vector<Voice> g_voices;
+static int g_voiceIdx = -1;
 static bool g_voiceOk;
+static wstring tokenValue(ISpDataKey* k, const wchar_t* name) {
+    wchar_t* v = nullptr;
+    wstring s = SUCCEEDED(k->GetStringValue(name, &v)) && v ? v : L"";
+    CoTaskMemFree(v);
+    return s;
+}
+static void useVoice(int i) {
+    g_voiceIdx = i;
+    g_voiceOk = i >= 0 && i < (int)g_voices.size() && SUCCEEDED(g_voice->SetVoice(g_voices[i].tok.Get()));
+}
 static void pickVoice() {
+    g_voices.clear();
     g_voiceOk = false;
-    if (g_shot || (!g_voice && FAILED(CoCreateInstance(CLSID_SpVoice, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&g_voice))))) return;
+    g_voiceIdx = -1;
+    if (!g_voice && FAILED(CoCreateInstance(CLSID_SpVoice, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&g_voice)))) return;
+    LANGID want = (LANGID)wcstoul(tr(L"tts").c_str(), nullptr, 16);
     ComPtr<ISpObjectTokenCategory> cat;
     ComPtr<IEnumSpObjectTokens> e;
+    if (FAILED(CoCreateInstance(CLSID_SpObjectTokenCategory, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&cat))) ||
+        FAILED(cat->SetId(SPCAT_VOICES, FALSE)) || FAILED(cat->EnumTokens(nullptr, nullptr, &e)))
+        return;
     ComPtr<ISpObjectToken> tok;
-    wstring want = L"Language=" + tr(L"tts");
-    if (SUCCEEDED(CoCreateInstance(CLSID_SpObjectTokenCategory, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&cat))) &&
-        SUCCEEDED(cat->SetId(SPCAT_VOICES, FALSE)) && SUCCEEDED(cat->EnumTokens(want.c_str(), nullptr, &e)) &&
-        e->Next(1, &tok, nullptr) == S_OK)
-        g_voiceOk = SUCCEEDED(g_voice->SetVoice(tok.Get()));
+    while (g_voices.size() < 9 && e->Next(1, tok.ReleaseAndGetAddressOf(), nullptr) == S_OK) {
+        ComPtr<ISpDataKey> attrs;
+        if (FAILED(tok->OpenKey(L"Attributes", &attrs))) continue;
+        wstring langs = tokenValue(attrs.Get(), L"Language"), name = tokenValue(attrs.Get(), L"Name");
+        bool match = false;
+        for (size_t a = 0; a <= langs.size();) {  // e.g. "409;9"
+            size_t b = std::min(langs.find(L';', a), langs.size());
+            LANGID id = (LANGID)wcstoul(langs.substr(a, b - a).c_str(), nullptr, 16);
+            match |= id && PRIMARYLANGID(id) == PRIMARYLANGID(want);
+            a = b + 1;
+        }
+        if (match && !name.empty()) g_voices.push_back({ name, tok });
+    }
+    int pick = g_voices.empty() ? -1 : 0;
+    for (int i = 0; i < (int)g_voices.size(); i++)
+        if (g_voices[i].name == g_set.voice[langCode()]) pick = i;
+    useVoice(pick);
+}
+// "Microsoft Zira Desktop" -> "Zira"
+static wstring voiceLabel(wstring n) {
+    if (n.compare(0, 10, L"Microsoft ") == 0) n.erase(0, 10);
+    if (n.size() > 8 && n.compare(n.size() - 8, 8, L" Desktop") == 0) n.resize(n.size() - 8);
+    return n;
 }
 static void say(const wstring& s, bool first = true) {
-    if (g_set.speech && g_voiceOk) g_voice->Speak(s.c_str(), SPF_ASYNC | SPF_IS_NOT_XML | (first ? SPF_PURGEBEFORESPEAK : 0), nullptr);
+    if (g_set.speech && g_voiceOk && !g_shot) g_voice->Speak(s.c_str(), SPF_ASYNC | SPF_IS_NOT_XML | (first ? SPF_PURGEBEFORESPEAK : 0), nullptr);
 }
 
 // ---- text boxes (Win32 EDIT controls over the drawing; the touch keyboard opens when one gets focus)
@@ -728,8 +766,14 @@ static void drawSettings() {
         stepper(B_VOL + k * 2, B_VOL + k * 2 + 1, rc(cx, y + 4, cx + 300, y + 68), *vv[k] ? std::to_wstring(*vv[k]) : tr(L"setup.off"), *vv[k] > 0, *vv[k] < 10);
     }
     row(L"set.speech");
-    cxx = chip(B_SPEECH, cx, y + 8, tr(g_set.speech ? L"set.on" : L"set.off"), g_set.speech, W - 41) + 24;
-    if (g_set.speech && !g_voiceOk) text(tr(L"speech.novoice"), rc(cxx, y, W - 41, y + 72), 22, MUTE);
+    if (g_voices.empty()) {  // nothing to choose: On/Off, and why it's beeps only
+        cxx = chip(B_SPEECH, cx, y + 8, tr(g_set.speech ? L"set.on" : L"set.off"), g_set.speech, W - 41) + 24;
+        if (g_set.speech) text(tr(L"speech.novoice"), rc(cxx, y, W - 41, y + 72), 22, MUTE);
+    } else {  // Off, or one of the voices
+        cxx = chip(B_SPEECH_OFF, cx, y + 8, tr(L"set.off"), !g_set.speech, W - 41) + 12;
+        for (int i = 0; i < (int)g_voices.size(); i++)
+            cxx = chip(B_VOICE + i, cxx, y + 8, voiceLabel(g_voices[i].name), g_set.speech && i == g_voiceIdx, W - 41) + 12;
+    }
     text(tr(L"set.version", { L"" APP_VERSION }), rc(41, H - 56, W - 41, H - 16), 22, MUTE);
 }
 
@@ -1056,6 +1100,16 @@ static void onButton(int id) {
         else { selectStep(-1); steps.erase(steps.begin() + k); }
         return;
     }
+    if (id >= B_VOICE) {  // choose a voice, turn cues on, and let it speak
+        int i = id - B_VOICE;
+        if (i >= (int)g_voices.size()) return;
+        g_set.speech = true;
+        g_set.voice[langCode()] = g_voices[i].name;
+        saveSettings(g_set);
+        useVoice(i);
+        say(tr(L"cue.startset", { L"2" }));
+        return;
+    }
     if (id >= B_QUICK) { static const int q[4] = { 30, 60, 90, 120 }; Plan p = g_plan; p.work = q[id - B_QUICK]; startWorkout(p); return; }
     if (id >= B_VOL) {
         int k = (id - B_VOL) / 2, d = (id - B_VOL) % 2 ? 1 : -1;
@@ -1122,6 +1176,7 @@ static void onButton(int id) {
     case B_LAP: g_run.laps.push_back(t.inStep(now)); saveRun(); return;
     case B_H24: case B_H12: g_set.h24 = id == B_H24; saveSettings(g_set); return;
     case B_SPEECH: g_set.speech = !g_set.speech; saveSettings(g_set); return;
+    case B_SPEECH_OFF: g_set.speech = false; saveSettings(g_set); return;
     case B_SETDONE: setDone(); return;
     case B_REST_SKIP: t.skip(now); advanced(); return;
     case B_REST_ADD: if (auto* s = t.cur()) { t.steps[t.idx].secs = s->secs + 30; g_run.plan.work = t.steps[t.idx].secs; stepChanged(); saveRun(); } return;

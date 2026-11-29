@@ -67,12 +67,15 @@ Settings loadSettings() {
         else if (k == L"vol_round") s.volRound = num(v);
         else if (k == L"vol_buzz") s.volBuzz = num(v);
         else if (k == L"speech") s.speech = num(v) != 0;
+        else if (k.compare(0, 6, L"voice.") == 0) s.voice[k.substr(6)] = v;
     }
     return s;
 }
 bool saveSettings(const Settings& s) {
-    return writeText(at(L"settings.txt"), kv(L"lang", s.lang) + kv(L"digit", s.digit) + kv(L"h24", s.h24) + kv(L"vol_beep", s.volBeep) +
-                                              kv(L"vol_round", s.volRound) + kv(L"vol_buzz", s.volBuzz) + kv(L"speech", s.speech));
+    wstring t = kv(L"lang", s.lang) + kv(L"digit", s.digit) + kv(L"h24", s.h24) + kv(L"vol_beep", s.volBeep) +
+                kv(L"vol_round", s.volRound) + kv(L"vol_buzz", s.volBuzz) + kv(L"speech", s.speech);
+    for (auto& [code, name] : s.voice) t += kv((L"voice." + code).c_str(), name);
+    return writeText(at(L"settings.txt"), t);
 }
 
 // ---- plans
