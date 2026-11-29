@@ -17,6 +17,7 @@ struct Settings {
     int digit = 0;       // index into the digit colours
     bool h24 = true;
     int volBeep = 7, volRound = 7, volBuzz = 8;  // 0-10
+    int volVoice = 7;    // 1-10, see voiceGain()
     bool speech = true;
     std::map<std::wstring, std::wstring> voice;  // language code -> chosen voice's name; none: the first one
 };

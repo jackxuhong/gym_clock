@@ -20,6 +20,7 @@
 #include <map>
 #include <string>
 #include <vector>
+#include "audio.h"
 #include "engine.h"
 #include "i18n.h"
 #include "store.h"
@@ -393,8 +394,47 @@ static wstring voiceLabel(wstring n) {
     if (n.size() > 8 && n.compare(n.size() - 8, 8, L" Desktop") == 0) n.resize(n.size() - 8);
     return n;
 }
+// The voice speaks into memory, not the speakers: SAPI can't go past its own 100%, so speechTick() makes it louder
+// (Voice volume) and plays it on its own wave device, where it mixes with the tones.
+static const WAVEFORMATEX kSpeechFmt = { WAVE_FORMAT_PCM, 1, 22050, 44100, 2, 16, 0 };
+static ComPtr<IStream> g_speechBuf;  // speech being made; null once played
+static HWAVEOUT g_wo;
+static WAVEHDR g_woHdr;
+static std::vector<short> g_woPcm;
+static void stopSpeech() {
+    if (g_wo) { waveOutReset(g_wo); waveOutUnprepareHeader(g_wo, &g_woHdr, sizeof g_woHdr); }
+}
 static void say(const wstring& s, bool first = true) {
-    if (g_set.speech && g_voiceOk && !g_shot) g_voice->Speak(s.c_str(), SPF_ASYNC | SPF_IS_NOT_XML | (first ? SPF_PURGEBEFORESPEAK : 0), nullptr);
+    if (!g_set.speech || !g_voiceOk || g_shot) return;
+    if (first) { g_voice->Speak(nullptr, SPF_PURGEBEFORESPEAK, nullptr); stopSpeech(); }
+    if (first || !g_speechBuf) {
+        ComPtr<ISpStream> st;
+        g_speechBuf.Reset();
+        if (FAILED(CreateStreamOnHGlobal(nullptr, TRUE, &g_speechBuf)) || FAILED(CoCreateInstance(CLSID_SpStream, nullptr, CLSCTX_ALL, IID_PPV_ARGS(&st))) ||
+            FAILED(st->SetBaseStream(g_speechBuf.Get(), SPDFID_WaveFormatEx, &kSpeechFmt)) || FAILED(g_voice->SetOutput(st.Get(), TRUE))) {
+            g_speechBuf.Reset();
+            g_voice->SetOutput(nullptr, TRUE);  // straight to the speakers, at the voice's own volume
+        }
+    }
+    g_voice->Speak(s.c_str(), SPF_ASYNC | SPF_IS_NOT_XML, nullptr);
+}
+static void speechTick() {
+    if (!g_speechBuf || g_voice->WaitUntilDone(0) != S_OK) return;
+    STATSTG st = {};
+    HGLOBAL h = nullptr;
+    stopSpeech();
+    if (SUCCEEDED(g_speechBuf->Stat(&st, STATFLAG_NONAME)) && SUCCEEDED(GetHGlobalFromStream(g_speechBuf.Get(), &h))) {
+        auto p = (const short*)GlobalLock(h);
+        g_woPcm.assign(p, p + st.cbSize.QuadPart / 2);
+        GlobalUnlock(h);
+    }
+    g_speechBuf.Reset();
+    if (g_woPcm.empty() || (!g_wo && waveOutOpen(&g_wo, WAVE_MAPPER, &kSpeechFmt, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR)) { g_wo = nullptr; return; }
+    louder(g_woPcm, voiceGain(g_set.volVoice), kSpeechFmt.nSamplesPerSec);
+    g_woHdr = {};
+    g_woHdr.lpData = (LPSTR)g_woPcm.data();
+    g_woHdr.dwBufferLength = (DWORD)g_woPcm.size() * 2;
+    if (waveOutPrepareHeader(g_wo, &g_woHdr, sizeof g_woHdr) == MMSYSERR_NOERROR) waveOutWrite(g_wo, &g_woHdr, sizeof g_woHdr);
 }
 
 // ---- text boxes (Win32 EDIT controls over the drawing; the touch keyboard opens when one gets focus)
@@ -740,7 +780,7 @@ static void drawPresets() {
 static void drawSettings() {
     float x = barButton(B_BACK, tr(L"btn.back"), W - 27, ST_ACCENT);
     title(tr(L"home.settings"), x);
-    float y = TOP, rh = 84, cx = 460;
+    float y = TOP, rh = 74, cx = 460;
     auto row = [&](const wchar_t* key) { label(tr(key), rc(41, y, cx - 20, y + rh - 12), FG, 28); };
     row(L"set.language");
     float cxx = cx;
@@ -763,7 +803,7 @@ static void drawSettings() {
     int* vv[3] = { &g_set.volBeep, &g_set.volRound, &g_set.volBuzz };
     for (int k = 0; k < 3; k++, y += rh) {
         row(vols[k]);
-        stepper(B_VOL + k * 2, B_VOL + k * 2 + 1, rc(cx, y + 4, cx + 300, y + 68), *vv[k] ? std::to_wstring(*vv[k]) : tr(L"setup.off"), *vv[k] > 0, *vv[k] < 10);
+        stepper(B_VOL + k * 2, B_VOL + k * 2 + 1, rc(cx, y + 6, cx + 300, y + 64), *vv[k] ? std::to_wstring(*vv[k]) : tr(L"setup.off"), *vv[k] > 0, *vv[k] < 10);
     }
     row(L"set.speech");
     if (g_voices.empty()) {  // nothing to choose: On/Off, and why it's beeps only
@@ -773,6 +813,9 @@ static void drawSettings() {
         cxx = chip(B_SPEECH_OFF, cx, y + 8, tr(L"set.off"), !g_set.speech, W - 41) + 12;
         for (int i = 0; i < (int)g_voices.size(); i++)
             cxx = chip(B_VOICE + i, cxx, y + 8, voiceLabel(g_voices[i].name), g_set.speech && i == g_voiceIdx, W - 41) + 12;
+        y += rh;
+        row(L"set.volvoice");
+        stepper(B_VOL + 6, B_VOL + 7, rc(cx, y + 6, cx + 300, y + 64), std::to_wstring(g_set.volVoice), g_set.volVoice > 1, g_set.volVoice < 10);
     }
     text(tr(L"set.version", { L"" APP_VERSION }), rc(41, H - 56, W - 41, H - 16), 22, MUTE);
 }
@@ -1113,6 +1156,12 @@ static void onButton(int id) {
     if (id >= B_QUICK) { static const int q[4] = { 30, 60, 90, 120 }; Plan p = g_plan; p.work = q[id - B_QUICK]; startWorkout(p); return; }
     if (id >= B_VOL) {
         int k = (id - B_VOL) / 2, d = (id - B_VOL) % 2 ? 1 : -1;
+        if (k == 3) {  // voice: 1-10, and hear it
+            g_set.volVoice = std::clamp(g_set.volVoice + d, 1, 10);
+            saveSettings(g_set);
+            say(tr(L"cue.startset", { L"2" }));
+            return;
+        }
         int* v = k == 0 ? &g_set.volBeep : k == 1 ? &g_set.volRound : &g_set.volBuzz;
         *v = std::clamp(*v + d, 0, 10);
         saveSettings(g_set);
@@ -1227,6 +1276,7 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_ACTIVATE: keepAwake(LOWORD(wp) != WA_INACTIVE); return 0;  // the screen stays on while the app is in front
     case WM_TIMER: {
         timerTick();
+        speechTick();
         bool live = g_screen == RUN || (g_screen == LIFT && g_run.session.resting);
         if (live || ++ticks % 10 == 0) InvalidateRect(hwnd, nullptr, FALSE);  // the clock screens only change once a second
         if (updateState() == Update::Installing) PostQuitMessage(0);  // install.cmd /update is waiting for us to go

@@ -1,4 +1,5 @@
 ﻿// Self-checks for the engine, strings and store. build.cmd runs this after every build.
+#include "audio.h"
 #include "engine.h"
 #include "i18n.h"
 #include "store.h"
@@ -19,6 +20,20 @@ static void write(const fs::path& p, const wchar_t* s) {
 }
 
 int main() {
+    {   // louder speech: quiet parts get the full gain, loud parts are held under the ceiling, never clipped
+        CHECK(std::abs(voiceGain(5) - 1) < 1e-9 && voiceGain(10) > 5.5 && voiceGain(1) < 0.3 && voiceGain(99) == voiceGain(10));
+        std::vector<short> v(22050);
+        for (size_t i = 0; i < v.size(); i++) v[i] = (short)((i < 11025 ? 1000 : 30000) * std::sin(i * 0.3));
+        std::vector<short> q(v.begin(), v.begin() + 2000);
+        louder(q, 4, 22050);
+        bool exact = true;
+        for (size_t i = 0; i < q.size(); i++) exact &= std::abs(q[i] - v[i] * 4) <= 1;
+        CHECK(exact);
+        louder(v, 5.6, 22050);
+        int peak = 0;
+        for (short s : v) peak = std::max(peak, std::abs((int)s));
+        CHECK(peak <= 32000 && peak > 30000);
+    }
     {   // a 60 minute countdown ends at exactly 60:00 however ragged the ticks are: no drift
         Plan p = defaultPlan(Mode::Countdown);
         p.warmup = 0;
@@ -107,11 +122,12 @@ int main() {
         Settings s;
         s.lang = L"zh-Hans";
         s.volBeep = 3;
+        s.volVoice = 9;
         s.voice[L"en"] = L"Microsoft Zira Desktop";
         s.voice[L"zh-Hans"] = L"Microsoft Huihui Desktop";
         CHECK(saveSettings(s));
         Settings t = loadSettings();
-        CHECK(t.lang == L"zh-Hans" && t.volBeep == 3 && t.voice.size() == 2 && t.voice[L"en"] == L"Microsoft Zira Desktop" && t.voice[L"zh-Hans"] == L"Microsoft Huihui Desktop");
+        CHECK(t.lang == L"zh-Hans" && t.volBeep == 3 && t.volVoice == 9 && t.voice.size() == 2 && t.voice[L"en"] == L"Microsoft Zira Desktop" && t.voice[L"zh-Hans"] == L"Microsoft Huihui Desktop");
     }
     {   // presets: built-ins the first time, then round trip with a hand-edit-proof parser
         auto v = loadPresets();

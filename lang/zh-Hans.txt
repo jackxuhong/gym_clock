@@ -115,6 +115,7 @@ set.digits = 数字颜色
 set.volbeep = 倒数提示音
 set.volround = 换轮提示音
 set.volbuzz = 结束蜂鸣
+set.volvoice = 语音音量
 set.speech = 语音提示
 set.on = 开
 set.off = 关

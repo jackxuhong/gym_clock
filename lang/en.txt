@@ -123,6 +123,7 @@ set.digits = Digit colour
 set.volbeep = Countdown beeps
 set.volround = Round tone
 set.volbuzz = Final buzzer
+set.volvoice = Voice volume
 set.speech = Spoken cues
 set.on = On
 set.off = Off
