@@ -65,7 +65,7 @@ enum Btn { B_NONE, B_EXIT, B_EXIT_YES, B_NO, B_SETTINGS, B_PRESETS, B_BACK, B_HO
            B_REPS_DEC, B_REPS_INC, B_KG_DEC, B_KG_INC,
            B_MODE = 100,   // + Mode; + kModes is Strength
            B_FIELD = 200,  // + field * 2 (+1 for up)
-           B_LANG = 300, B_COLOR = 340, B_VOL = 360, B_QUICK = 380, B_VOICE = 390,
+           B_LANG = 300, B_COLOR = 340, B_VOL = 360, B_SPOKEN = 370, B_QUICK = 380, B_VOICE = 390,
            B_SKIND = 400, B_SNAME = 420, B_SDEC = 440, B_SINC = 460, B_SDEL = 480,  // + custom step
            B_PROF = 500, B_RECENT = 600,
            B_PROW = 1000, B_PSTART = 3000 };  // + preset
@@ -336,7 +336,12 @@ static void makeSound(Sound s, int vol) {
     put(&bps, 4); put(&align, 2); put(&bits, 2); put("data", 4); put(&data, 4); put(pcm.data(), data);
 }
 static void makeSounds() { makeSound(S_BEEP, g_set.volBeep); makeSound(S_ROUND, g_set.volRound); makeSound(S_BUZZ, g_set.volBuzz); }
+// Spoken instead of the tone when chosen and there's a voice to say it. The voice already says the step name (or
+// "Start set N") and "Workout complete", so for those the tone just stays quiet; the countdown says the number.
+static bool g_voiceOk;
+static bool spoken(Sound s) { return g_set.spoken[s] && g_set.speech && g_voiceOk; }
 static void play(Sound s) {
+    if (spoken(s)) return;
     int vol = s == S_BEEP ? g_set.volBeep : s == S_ROUND ? g_set.volRound : g_set.volBuzz;
     if (!g_shot && vol > 0) PlaySoundW((LPCWSTR)g_wav[s].data(), nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
 }
@@ -347,7 +352,6 @@ struct Voice { wstring name; ComPtr<ISpObjectToken> tok; };
 static ComPtr<ISpVoice> g_voice;
 static std::vector<Voice> g_voices;
 static int g_voiceIdx = -1;
-static bool g_voiceOk;
 static wstring tokenValue(ISpDataKey* k, const wchar_t* name) {
     wchar_t* v = nullptr;
     wstring s = SUCCEEDED(k->GetStringValue(name, &v)) && v ? v : L"";
@@ -804,6 +808,10 @@ static void drawSettings() {
     for (int k = 0; k < 3; k++, y += rh) {
         row(vols[k]);
         stepper(B_VOL + k * 2, B_VOL + k * 2 + 1, rc(cx, y + 6, cx + 300, y + 64), *vv[k] ? std::to_wstring(*vv[k]) : tr(L"setup.off"), *vv[k] > 0, *vv[k] < 10);
+        if (!g_voices.empty()) {  // the tone, or the voice
+            cxx = chip(B_SPOKEN + k * 2, cx + 340, y + 8, tr(L"set.tone"), !spoken((Sound)k), W - 41) + 12;
+            chip(B_SPOKEN + k * 2 + 1, cxx, y + 8, tr(L"set.voice"), spoken((Sound)k), W - 41);
+        }
     }
     row(L"set.speech");
     if (g_voices.empty()) {  // nothing to choose: On/Off, and why it's beeps only
@@ -1033,7 +1041,7 @@ static void timerTick() {
     if (!s->secs) return;
     int sec = (int)((t.left(now) + 999) / 1000);
     if (sec != g_lastSec) {
-        if (sec >= 1 && sec <= 3) play(S_BEEP);
+        if (sec >= 1 && sec <= 3) { if (spoken(S_BEEP)) say(std::to_wstring(sec)); else play(S_BEEP); }
         g_lastSec = sec;
     }
     if (!g_half && s->kind == Kind::Work && s->secs >= 30 && t.inStep(now) >= s->secs * 500LL) {
@@ -1154,6 +1162,17 @@ static void onButton(int id) {
         return;
     }
     if (id >= B_QUICK) { static const int q[4] = { 30, 60, 90, 120 }; Plan p = g_plan; p.work = q[id - B_QUICK]; startWorkout(p); return; }
+    if (id >= B_SPOKEN) {  // tone or voice, and hear it
+        int k = (id - B_SPOKEN) / 2;
+        bool voice = (id - B_SPOKEN) % 2;
+        g_set.spoken[k] = voice;
+        if (voice) g_set.speech = true;
+        saveSettings(g_set);
+        static const wchar_t* sample[3] = { nullptr, L"phase.work", L"cue.done" };
+        if (voice) say(k == 0 ? L"3" : tr(sample[k]));
+        else play((Sound)k);
+        return;
+    }
     if (id >= B_VOL) {
         int k = (id - B_VOL) / 2, d = (id - B_VOL) % 2 ? 1 : -1;
         if (k == 3) {  // voice: 1-10, and hear it

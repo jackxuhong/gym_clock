@@ -18,6 +18,7 @@ struct Settings {
     bool h24 = true;
     int volBeep = 7, volRound = 7, volBuzz = 8;  // 0-10
     int volVoice = 7;    // 1-10, see voiceGain()
+    bool spoken[3] = {};  // countdown, round, finish: the voice says it instead of the tone
     bool speech = true;
     std::map<std::wstring, std::wstring> voice;  // language code -> chosen voice's name; none: the first one
 };

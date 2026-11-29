@@ -40,7 +40,9 @@ Data goes in `Data\` in the install folder: `settings.txt`, `presets.txt`, `runn
 Spoken cues use the Windows desktop voices installed for the current language. Choose one in Settings → Spoken cues,
 where tapping a voice plays a sample. **Voice volume** (1-10) sets how loud it is next to the tones: 5 is the voice as
 Windows speaks it, and each step is 3 dB, so 10 is about 5.6 times louder, with a limiter so it doesn't distort into
-clipping. Windows 8.1 has David and Zira for US English. More voices come with language
+clipping. Countdown, Next step and Finish can each be a **Tone** or the **Voice**. With Voice, the voice counts the last 3
+seconds instead of beeping, and the step name ("Start set 2" in strength) or "Workout complete" is spoken without a tone
+before it. Windows 8.1 has David and Zira for US English. More voices come with language
 packs: Control Panel → Language → Add a language, then Options → Download and install language pack.
 
 - Chinese: add 中文(简体) → Chinese (Simplified, PRC) for Microsoft Huihui.

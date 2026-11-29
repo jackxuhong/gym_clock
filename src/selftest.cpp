@@ -123,11 +123,12 @@ int main() {
         s.lang = L"zh-Hans";
         s.volBeep = 3;
         s.volVoice = 9;
+        s.spoken[1] = true;
         s.voice[L"en"] = L"Microsoft Zira Desktop";
         s.voice[L"zh-Hans"] = L"Microsoft Huihui Desktop";
         CHECK(saveSettings(s));
         Settings t = loadSettings();
-        CHECK(t.lang == L"zh-Hans" && t.volBeep == 3 && t.volVoice == 9 && t.voice.size() == 2 && t.voice[L"en"] == L"Microsoft Zira Desktop" && t.voice[L"zh-Hans"] == L"Microsoft Huihui Desktop");
+        CHECK(t.lang == L"zh-Hans" && t.volBeep == 3 && t.volVoice == 9 && !t.spoken[0] && t.spoken[1] && !t.spoken[2] && t.voice.size() == 2 && t.voice[L"en"] == L"Microsoft Zira Desktop" && t.voice[L"zh-Hans"] == L"Microsoft Huihui Desktop");
     }
     {   // presets: built-ins the first time, then round trip with a hand-edit-proof parser
         auto v = loadPresets();
