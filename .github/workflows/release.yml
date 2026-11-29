@@ -1,0 +1,44 @@
+# Cuts a release from the Actions tab: Release -> Run workflow, pick patch/minor/major.
+# Raises VERSION with bump.cmd, pushes the version commit and tag to main, then builds the zip and publishes the Release.
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 'Version part to raise: patch (fixes), minor (features), major (big changes)'
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2022  # same compiler as build.yml
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0  # all tags, so bump.cmd can refuse a version that's already tagged
+
+      - name: Raise the version, commit, tag and push
+        shell: cmd
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          call .\bump.cmd ${{ inputs.bump }} || exit /b 1
+          git push --follow-tags || exit /b 1
+
+      # A tag pushed by this workflow doesn't start build.yml (GitHub's rule against loops), so release here.
+      - name: Package and release
+        shell: cmd
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          call .\package.cmd || exit /b 1
+          set /p V=<VERSION
+          gh release create v%V% dist\GymClock-%V%.zip --title "GymClock %V%" --generate-notes

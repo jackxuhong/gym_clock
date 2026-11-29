@@ -133,6 +133,21 @@ cue.lastround = Last round
 cue.done = Workout complete
 cue.startset = Start set {0}
 
+set.version = GymClock {0}
+update.title = Update available
+update.body = Version {0} is ready to install. You have {1}.
+update.install = Update
+update.ignore = Ignore
+update.retry = Try again
+update.failed = Update failed
+update.busy = Updating to {0}…
+update.busybody = GymClock restarts by itself when it's done.
+update.err.download = Couldn't download it. Check the Wi-Fi and try again.
+update.err.damaged = The download was damaged. Try again.
+update.err.save = Couldn't save the download. Is the disk full?
+update.err.unzip = Couldn't unzip the download. Try again.
+update.err.start = Couldn't start the installer. Try again.
+
 dlg.exit = Exit GymClock?
 dlg.exitbody = The tablet goes back to the Windows desktop.
 dlg.delete = Delete "{0}"?

@@ -2,6 +2,7 @@
 #include "engine.h"
 #include "i18n.h"
 #include "store.h"
+#include "update.h"
 #include <windows.h>
 #include <stdio.h>
 #include <filesystem>
@@ -147,6 +148,32 @@ int main() {
         auto r = recentLifts(L"Jack", 8);
         CHECK(r.size() == 2 && r[0] == L"Bench, flat" && r[1] == L"Squat");
         CHECK(listProfiles().size() == 1 && listProfiles()[0] == L"Jack");
+    }
+    {   // auto-update: versions, and GitHub's releases/latest reply (pretty-printed, as the API sends it)
+        CHECK(versionNumber("v1.2.3") == 1002003 && versionNumber("1.10.0") > versionNumber("1.9.9"));
+        CHECK(versionNumber("v1.2") == -1 && versionNumber("v1.2.3-beta") == -1 && versionNumber("") == -1);
+        const char* j = R"({
+  "tag_name": "v1.1.0",
+  "name": "GymClock 1.1.0",
+  "assets": [
+    { "name": "notes.txt", "digest": "sha256:aaaa", "browser_download_url": "https://github.com/x/notes.txt" },
+    {
+      "name": "GymClock-1.1.0.zip",
+      "uploader": { "login": "someone" },
+      "digest": "sha256:0123abcd",
+      "browser_download_url": "https://github.com/jackxuhong/gym_clock/releases/download/v1.1.0/GymClock-1.1.0.zip"
+    }
+  ],
+  "body": "Say \"name\": \"GymClock-1.1.0.zip\" in the notes"
+})";
+        Release r;
+        CHECK(parseRelease(j, &r) && r.version == "1.1.0" && r.sha256 == "0123abcd" &&
+              r.url == "https://github.com/jackxuhong/gym_clock/releases/download/v1.1.0/GymClock-1.1.0.zip");
+        std::string noDigest = j;
+        noDigest.replace(noDigest.find("\"sha256:0123abcd\""), 17, "null");
+        CHECK(!parseRelease(noDigest, &r));                                    // no checksum: don't install
+        CHECK(!parseRelease(R"({"tag_name": "v1.2.0", "assets": []})", &r));  // a release without the zip
+        CHECK(!parseRelease(R"({"message": "Not Found"})", &r));               // no release yet
     }
     fs::remove_all(dir, ec);
     printf(fails ? "%d self-check(s) failed\n" : "self-checks passed\n", fails);

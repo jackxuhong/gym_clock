@@ -23,6 +23,8 @@
 #include "engine.h"
 #include "i18n.h"
 #include "store.h"
+#include "update.h"
+#include "version.h"  // written by build.cmd from VERSION
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "gdi32.lib")
 #pragma comment(lib, "d2d1.lib")
@@ -58,7 +60,7 @@ static float g_alpha = 1, g_scale = 1, g_ox = 0, g_oy = 0;
 enum Screen { HOME, SETUP, RUN, DONE, PRESETS, SETTINGS, LIFT_SETUP, LIFT, LIFT_SUMMARY };
 enum Btn { B_NONE, B_EXIT, B_EXIT_YES, B_NO, B_SETTINGS, B_PRESETS, B_BACK, B_HOME, B_START, B_SAVE, B_DELETE, B_DEL_YES,
            B_PAUSE, B_RESUME, B_SKIP, B_RESTART, B_END, B_LAP, B_ROUND, B_H24, B_H12, B_SPEECH, B_ADD_WORK, B_ADD_REST,
-           B_SETDONE, B_REST_SKIP, B_REST_ADD, B_NEXT_LIFT, B_FINISH, B_END_SESSION, B_END_YES,
+           B_SETDONE, B_REST_SKIP, B_REST_ADD, B_NEXT_LIFT, B_FINISH, B_END_SESSION, B_END_YES, B_UPD_YES, B_UPD_NO,
            B_REPS_DEC, B_REPS_INC, B_KG_DEC, B_KG_INC,
            B_MODE = 100,   // + Mode; + kModes is Strength
            B_FIELD = 200,  // + field * 2 (+1 for up)
@@ -97,6 +99,7 @@ static wstring g_liftProfile, g_liftName;
 static int g_liftSets = 4, g_liftRest = 60;
 static std::vector<wstring> g_profiles, g_recent;
 static bool g_liftSaved = true;
+static bool g_updateIgnored;  // Ignore hides the update offer until the next start
 
 static long long nowMs() { return g_fakeNow >= 0 ? g_fakeNow : (long long)GetTickCount64(); }
 static long long wallMs() {
@@ -280,14 +283,16 @@ static void modalShade() {
     fill(rc(0, 0, W, H), BG);
     g_alpha = a;
 }
-static void dialog(const wstring& t, const wstring& body, int yesId, const wstring& yes, int yesStyle) {
+// A modal dialog over the dimmed screen. noId B_NONE: no buttons, for a wait.
+static void dialog(const wstring& t, const wstring& body, int yesId, const wstring& yes, int yesStyle, int noId = B_NO, const wstring& no = L"") {
     modalShade();
     D2D1_RECT_F d = rc(W / 2 - 360, 200, W / 2 + 360, 500);
     fill(d, PANEL, 16);
     outline(d, LINE, 16, 2);
     text(t, rc(d.left + 40, d.top + 30, d.right - 40, d.top + 90), 36, FG, SEMI);
     text(body, rc(d.left + 40, d.top + 96, d.right - 40, d.top + 140), 24, MUTE);
-    button(B_NO, rc(d.left + 40, d.bottom - 116, d.left + 330, d.bottom - 36), tr(L"btn.cancel"), ST_NORMAL);
+    if (noId == B_NONE) return;
+    button(noId, rc(d.left + 40, d.bottom - 116, d.left + 330, d.bottom - 36), no.empty() ? tr(L"btn.cancel") : no, ST_NORMAL);
     button(yesId, rc(d.right - 330, d.bottom - 116, d.right - 40, d.bottom - 36), yes, yesStyle);
 }
 
@@ -725,6 +730,7 @@ static void drawSettings() {
     row(L"set.speech");
     cxx = chip(B_SPEECH, cx, y + 8, tr(g_set.speech ? L"set.on" : L"set.off"), g_set.speech, W - 41) + 24;
     if (g_set.speech && !g_voiceOk) text(tr(L"speech.novoice"), rc(cxx, y, W - 41, y + 72), 22, MUTE);
+    text(tr(L"set.version", { L"" APP_VERSION }), rc(41, H - 56, W - 41, H - 16), 22, MUTE);
 }
 
 static void drawLiftSetup() {
@@ -863,6 +869,14 @@ static void draw(float w, float h) {
     if (g_dialog == D_EXIT) dialog(tr(L"dlg.exit"), tr(L"dlg.exitbody"), B_EXIT_YES, tr(L"btn.exit"), ST_DANGER);
     if (g_dialog == D_DELETE) dialog(tr(L"dlg.delete", { planName(g_plan) }), tr(L"dlg.deletebody"), B_DEL_YES, tr(L"btn.delete"), ST_DANGER);
     if (g_dialog == D_END_SESSION) dialog(tr(L"dlg.endsession"), tr(L"dlg.endsessionbody"), B_END_YES, tr(L"lift.end"), ST_ACCENT);
+    // An update is only offered on the home screen, so it never interrupts a workout.
+    Update u = g_screen == HOME && g_dialog == D_NONE ? updateState() : Update::None;
+    if (u == Update::Available && !g_updateIgnored)
+        dialog(tr(L"update.title"), tr(L"update.body", { updateVersion(), L"" APP_VERSION }), B_UPD_YES, tr(L"update.install"), ST_ACCENT, B_UPD_NO, tr(L"update.ignore"));
+    else if (u == Update::Failed && !g_updateIgnored)
+        dialog(tr(L"update.failed"), tr(updateError().c_str()), B_UPD_YES, tr(L"update.retry"), ST_ACCENT, B_UPD_NO, tr(L"update.ignore"));
+    else if (u == Update::Downloading || u == Update::Installing)
+        dialog(tr(L"update.busy", { updateVersion() }), tr(L"update.busybody"), B_NONE, L"", 0, B_NONE);
 }
 
 // ---- timer control
@@ -1072,6 +1086,8 @@ static void onButton(int id) {
     switch (id) {
     case B_EXIT: g_dialog = D_EXIT; dropEdits(); return;
     case B_NO: g_dialog = D_NONE; return;
+    case B_UPD_YES: updateInstall(); return;
+    case B_UPD_NO: g_updateIgnored = true; return;
     case B_EXIT_YES: PostQuitMessage(0); return;
     case B_SETTINGS: setScreen(SETTINGS); return;
     case B_PRESETS: setScreen(PRESETS); return;
@@ -1158,6 +1174,7 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         timerTick();
         bool live = g_screen == RUN || (g_screen == LIFT && g_run.session.resting);
         if (live || ++ticks % 10 == 0) InvalidateRect(hwnd, nullptr, FALSE);  // the clock screens only change once a second
+        if (updateState() == Update::Installing) PostQuitMessage(0);  // install.cmd /update is waiting for us to go
         return 0;
     }
     case WM_POINTERDOWN:
@@ -1317,6 +1334,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         return 1;
     }
     makeSounds();
+    updateCheck(g_exeDir);  // only an installed copy checks; silent without Wi-Fi
 
     // One copy only: bring the first one forward.
     CreateMutexW(nullptr, TRUE, L"GymClock.single");

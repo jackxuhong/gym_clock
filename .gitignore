@@ -4,3 +4,4 @@
 *.ilk
 build/
 shots/
+dist/

@@ -15,19 +15,25 @@ on, and a workout in progress resumes with the right time left after a crash or 
 - `src/i18n.cpp`: strings from `lang\*.txt`, with English fallback, `{0}` placeholders and `.one`/`.other` plurals
 - `src/store.cpp`: settings, presets, the workout in progress, and per-profile strength CSVs
 - `src/main.cpp`: screens, touch, sound, speech, the bundled font
+- `src/update.cpp`: auto-update from this repo's GitHub Releases, with a SHA-256 check on the download
 - `src/selftest.cpp`: checks, including a 60-minute countdown that must end exactly on time
 - `lang/en.txt`, `lang/zh-Hans.txt`: every visible string. Edit them without rebuilding. To add a language, copy
   `en.txt` to `lang\<code>.txt` and translate it. It then shows up in Settings, with no code change.
 - `build.cmd`: builds `build\gymclock.exe` with VS 2022 Build Tools, runs the self-checks, and copies `lang\` there.
   The first time, it also downloads Noto Sans SC (SIL OFL) into `build\fonts\`.
-- `console-setup.cmd`: run it once on the tablet, next to the exe, so the app starts at sign-in and opens straight to
-  the desktop. `console-setup.cmd remove` undoes it.
+- `console-setup.cmd`: makes the app start at sign-in and open straight to the desktop. The installer offers it.
+  `console-setup.cmd remove` undoes it.
+- `VERSION`, `bump.cmd`, `package.cmd`, `installer\`, `.github/workflows/`: versioning, the release zip, the
+  installer, CI on every push and pull request, and one-click releases from the Actions tab
 
-## Installing
+## Installing and releasing
 
-Run `build.cmd`, then copy the whole `build\` folder (exe, `lang\`, `fonts\`, `console-setup.cmd`) to a writable place on
-the tablet, such as `C:\GymClock`. Don't use Program Files. Data goes in `Data\` next to the exe:
-`settings.txt`, `presets.txt`, `running.txt` (the workout in progress), and `Strength\<profile>.csv` (one row per set).
+See [docs/RELEASING.md](docs/RELEASING.md). In short, download `GymClock-<version>.zip` from Releases, unzip it on the
+tablet and run `install.cmd`. After that, the app offers each new release on its home screen and installs it by
+itself. To publish a release, go to the **Actions** tab, pick **release**, then **Run workflow**.
+
+Data goes in `Data\` in the install folder: `settings.txt`, `presets.txt`, `running.txt` (the workout in progress), and
+`Strength\<profile>.csv` (one row per set).
 
 For spoken cues in Chinese, the tablet needs a Chinese desktop voice (Microsoft Huihui, which comes with the Chinese
 language pack). Without one, the app uses beeps and says so on the home and settings screens.

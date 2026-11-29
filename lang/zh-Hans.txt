@@ -125,6 +125,21 @@ cue.lastround = 最后一轮
 cue.done = 训练完成
 cue.startset = 开始第 {0} 组
 
+set.version = 健身计时器 {0}
+update.title = 有新版本
+update.body = 新版本 {0} 可以安装，当前版本 {1}。
+update.install = 更新
+update.ignore = 忽略
+update.retry = 重试
+update.failed = 更新失败
+update.busy = 正在更新到 {0}…
+update.busybody = 完成后会自动重新启动。
+update.err.download = 下载失败。请检查 Wi-Fi 后重试。
+update.err.damaged = 下载的文件已损坏，请重试。
+update.err.save = 无法保存下载的文件。磁盘是否已满？
+update.err.unzip = 无法解压下载的文件，请重试。
+update.err.start = 无法启动安装程序，请重试。
+
 dlg.exit = 退出健身计时器？
 dlg.exitbody = 平板会回到 Windows 桌面。
 dlg.delete = 删除“{0}”？
