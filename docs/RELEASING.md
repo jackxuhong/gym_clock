@@ -116,10 +116,14 @@ shows **"Update available"**:
 
 - **Update** downloads the zip and checks it against the SHA-256 checksum GitHub publishes for it. The app then
   closes, a small window installs the new version (keeping `Data`, with no questions), and the new version starts.
-- **Ignore** hides it until the app next starts.
+- **Ignore** hides it until the app next starts, or until you check again.
 
-The offer only appears on the home screen, never during a workout. The check needs Wi-Fi when the app starts. Without
-it, or if GitHub can't be reached, nothing is shown. Only an installed copy checks; one run from `build\` doesn't.
+To check without restarting the app, tap **Check for updates** at the bottom of Settings. It says "You have the latest
+version" or "Couldn't check", or shows the same **"Update available"** offer.
+
+The offer only appears on the home and settings screens, never during a workout. The checks need Wi-Fi. When the app
+starts without it, or GitHub can't be reached, nothing is shown. Only an installed copy checks, and has the button;
+one run from `build\` doesn't.
 
 **By hand:** unzip the newer zip and run its `install.cmd`. If the app is open, the installer asks you to tap **Exit**
 first. It replaces the program and keeps `Data` (settings, presets, strength logs). Answer **N** to the console-mode
@@ -148,7 +152,7 @@ stays as you set it in `netplwiz`.
 
 - **"GymClock is running"** when installing or uninstalling: tap **Exit** on the app's home screen first.
 - **No "Update available" although there's a newer release**: check the tablet's Wi-Fi, that the release has finished
-  publishing on the Actions tab, and that the app is on its home screen. If the download fails, the app says so and
+  publishing on the Actions tab, then tap **Check for updates** in Settings. If the download fails, the app says so and
   offers **Try again**.
 - **Console mode opens the Start screen**: run `console-setup.cmd` from the install folder again.
 - **The app doesn't start at sign-in**: check that `GymClock.lnk` is in the Startup folder (type `shell:startup` in the

@@ -34,6 +34,16 @@ mode.custom = Intervals
 mode.rest = Rest
 mode.strength = Strength
 
+# what each timer is good for, under its settings
+hint.stopwatch = Good for anything done for time: a run, a row, a set workout. Tap Lap at each split or round.
+hint.countdown = Good for planks and other holds, stretching, a cardio block, or any workout with a time cap.
+hint.amrap = As many rounds as possible: repeat a circuit until time's up, and tap +1 round after each one.
+hint.emom = Every minute on the minute: do the reps as each minute starts, and rest for what's left of it.
+hint.tabata = 20 s all out, 10 s rest, 8 rounds. Good for sprints, the bike, burpees or kettlebell swings.
+hint.custom = Your own work and rest steps. Good for boxing rounds, HIIT circuits and run/walk intervals.
+hint.rest = Rest between sets: 30–60 s for endurance, 1–2 min for building muscle, 2–5 min for heavy lifts.
+hint.strength = One exercise at a time: sets with rest between them, and the reps and weight of each set logged.
+
 phase.warmup = Warm-up
 phase.work = Work
 phase.rest = Rest
@@ -137,6 +147,10 @@ cue.done = Workout complete
 cue.startset = Start set {0}
 
 set.version = GymClock {0}
+set.checkupdate = Check for updates
+update.checking = Checking…
+update.latest = You have the latest version.
+update.checkfail = Couldn't check. Check the Wi-Fi and try again.
 update.title = Update available
 update.body = Version {0} is ready to install. You have {1}.
 update.install = Update

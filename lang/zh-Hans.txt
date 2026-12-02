@@ -24,20 +24,29 @@ home.settings = 设置
 
 mode.stopwatch = 秒表
 mode.countdown = 倒计时
-mode.amrap = AMRAP
-mode.emom = EMOM
-mode.tabata = Tabata
+mode.amrap = 尽力轮训
+mode.emom = 每分定点
+mode.tabata = 极短间歇
 mode.custom = 间歇训练
 mode.rest = 休息
 mode.strength = 力量训练
+
+hint.stopwatch = 适合计时完成的训练：跑步、划船、固定内容的训练。每段或每轮点“计圈”。
+hint.countdown = 适合平板支撑等静态保持、拉伸、有氧训练，或有时间上限的训练。
+hint.amrap = 在规定时间内尽可能多地重复一组动作，每完成一轮点“+1 轮”。
+hint.emom = 每分钟开始时完成规定次数，这一分钟剩下的时间休息。
+hint.tabata = 全力 20 秒，休息 10 秒，共 8 轮。适合冲刺、单车、波比跳或壶铃摆荡。
+hint.custom = 自定义训练和休息步骤。适合拳击回合、HIIT 循环和跑走交替。
+hint.rest = 组间休息：耐力训练 30–60 秒，增肌 1–2 分钟，大重量 2–5 分钟。
+hint.strength = 一次练一个动作：逐组完成，组间休息，每组记录次数和重量。
 
 phase.warmup = 热身
 phase.work = 训练
 phase.rest = 休息
 
-preset.tabata = 经典 Tabata
-preset.emom10 = EMOM 10 分钟
-preset.amrap20 = AMRAP 20 分钟
+preset.tabata = 经典极短间歇
+preset.emom10 = 每分定点 10 分钟
+preset.amrap20 = 尽力轮训 20 分钟
 preset.ladder = 冲刺阶梯
 preset.boxing = 拳击回合
 preset.core = 核心循环
@@ -129,6 +138,10 @@ cue.done = 训练完成
 cue.startset = 开始第 {0} 组
 
 set.version = 健身计时器 {0}
+set.checkupdate = 检查更新
+update.checking = 正在检查…
+update.latest = 已是最新版本。
+update.checkfail = 无法检查。请检查 Wi-Fi 后重试。
 update.title = 有新版本
 update.body = 新版本 {0} 可以安装，当前版本 {1}。
 update.install = 更新

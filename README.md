@@ -36,7 +36,7 @@ If you have an old Windows tablet or laptop collecting dust, try it before you r
 Phase 1 is done: Stopwatch (with laps), Countdown, AMRAP (round counter), EMOM, Tabata, custom Intervals (named work
 and rest steps, rounds, sets, rest between sets), quick Rest (30/60/90/120 s), a wall clock on the home screen, and
 Strength sessions (profile, exercise, sets, rest, big **Set done** button, reps and weight per set, several exercises
-per session, logged to CSV). Presets are saved locally with no limit, and six built-in ones can be edited. There are
+per session, logged to CSV). Each timer's setup screen says in a sentence what it's good for. Presets are saved locally with no limit, and six built-in ones can be edited. There are
 countdown beeps, a next-step tone and a final buzzer, each with its own volume, and each can be spoken instead (see
 [Voices](#voices)). The screen stays on, and a workout in progress resumes with the right time left after a crash or
 restart.
@@ -61,8 +61,8 @@ restart.
 ## Installing and releasing
 
 See [docs/RELEASING.md](docs/RELEASING.md). In short, download `GymClock-<version>.zip` from Releases, unzip it on the
-tablet and run `install.cmd`. After that, the app offers each new release on its home screen and installs it by
-itself. To publish a release, go to the **Actions** tab, pick **release**, then **Run workflow**.
+tablet and run `install.cmd`. After that, the app offers each new release when it starts, or when you tap **Check for
+updates** in Settings, and installs it by itself. To publish a release, go to the **Actions** tab, pick **release**, then **Run workflow**.
 
 Data goes in `Data\` in the install folder: `settings.txt`, `presets.txt`, `running.txt` (the workout in progress), and
 `Strength\<profile>.csv` (one row per set).

@@ -40,9 +40,9 @@ using Microsoft::WRL::ComPtr;
 using std::wstring;
 namespace fs = std::filesystem;
 
-// ---- palette: black background, phase colours green work / red rest / amber warm-up
+// ---- palette: black background; red work (hard), green rest (easy), amber warm-up
 enum : UINT32 { BG = 0x000000, PANEL = 0x15191C, LINE = 0x2A3136, FG = 0xF2F5F6, MUTE = 0x8C979D, INK = 0x101010,
-                WORK = 0x3DDC84, REST = 0xFF5A52, WARM = 0xFFB547, ACC = 0xFFB547 };
+                RED = 0xFF5A52, GREEN = 0x3DDC84, WORK = RED, REST = GREEN, WARM = 0xFFB547, ACC = 0xFFB547 };
 static const UINT32 kDigit[6] = { 0xFFFFFF, 0xFFB547, 0x3DDC84, 0x4FC3F7, 0xFF5A52, 0xFFEB3B };
 static const float W = 1366, H = 768, BAR = 96, TOP = BAR + 20;
 static const DWRITE_FONT_WEIGHT REG = DWRITE_FONT_WEIGHT_NORMAL, SEMI = DWRITE_FONT_WEIGHT_SEMI_BOLD, BOLD = DWRITE_FONT_WEIGHT_BOLD;
@@ -61,7 +61,7 @@ static float g_alpha = 1, g_scale = 1, g_ox = 0, g_oy = 0;
 enum Screen { HOME, SETUP, RUN, DONE, PRESETS, SETTINGS, LIFT_SETUP, LIFT, LIFT_SUMMARY };
 enum Btn { B_NONE, B_EXIT, B_EXIT_YES, B_NO, B_SETTINGS, B_PRESETS, B_BACK, B_HOME, B_START, B_SAVE, B_DELETE, B_DEL_YES,
            B_PAUSE, B_RESUME, B_SKIP, B_RESTART, B_END, B_LAP, B_ROUND, B_H24, B_H12, B_SPEECH, B_SPEECH_OFF, B_ADD_WORK, B_ADD_REST,
-           B_SETDONE, B_REST_SKIP, B_REST_ADD, B_NEXT_LIFT, B_FINISH, B_END_SESSION, B_END_YES, B_UPD_YES, B_UPD_NO,
+           B_SETDONE, B_REST_SKIP, B_REST_ADD, B_NEXT_LIFT, B_FINISH, B_END_SESSION, B_END_YES, B_UPD_YES, B_UPD_NO, B_UPD_CHECK,
            B_REPS_DEC, B_REPS_INC, B_KG_DEC, B_KG_INC,
            B_MODE = 100,   // + Mode; + kModes is Strength
            B_FIELD = 200,  // + field * 2 (+1 for up)
@@ -100,7 +100,8 @@ static wstring g_liftProfile, g_liftName;
 static int g_liftSets = 4, g_liftRest = 60;
 static std::vector<wstring> g_profiles, g_recent;
 static bool g_liftSaved = true;
-static bool g_updateIgnored;  // Ignore hides the update offer until the next start
+static bool g_updateIgnored;  // Ignore hides the update offer until the next start, or Check for updates
+static bool g_installed;      // an installed copy, which can update itself
 
 static long long nowMs() { return g_fakeNow >= 0 ? g_fakeNow : (long long)GetTickCount64(); }
 static long long wallMs() {
@@ -193,6 +194,13 @@ static IDWriteTextFormat* fmt(float size, DWRITE_FONT_WEIGHT w, int align, int v
 static void text(const wstring& s, D2D1_RECT_F r, float size, UINT32 c, DWRITE_FONT_WEIGHT w = REG, int align = 0, int valign = 1) {
     R->DrawText(s.c_str(), (UINT32)s.size(), fmt(size, w, align, valign), r, br(c));
 }
+// A short paragraph, wrapped to `r`'s width from its top.
+static void para(const wstring& s, D2D1_RECT_F r, float size, UINT32 c) {
+    ComPtr<IDWriteTextLayout> l;
+    if (FAILED(g_dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), fmt(size, REG, 0, 0), r.right - r.left, r.bottom - r.top, &l))) return;
+    l->SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP);
+    R->DrawTextLayout(D2D1::Point2F(r.left, r.top), l.Get(), br(c));
+}
 static float textWidth(const wstring& s, float size, DWRITE_FONT_WEIGHT w, bool digits = false) {
     ComPtr<IDWriteTextLayout> l;
     g_dw->CreateTextLayout(s.c_str(), (UINT32)s.size(), fmt(size, w, 0, 1, digits), 8000, 1000, &l);
@@ -237,12 +245,12 @@ static void hit(int id, D2D1_RECT_F r, float rad) {
     g_hits.push_back({ r, id });
     if (g_pressed == id) { g_br->SetColor(D2D1::ColorF(0xFFFFFF, 0.12f)); R->FillRoundedRectangle(D2D1::RoundedRect(r, rad, rad), g_br.Get()); }
 }
-enum { ST_NORMAL, ST_ACCENT, ST_GHOST, ST_DANGER, ST_WORK };
+enum { ST_NORMAL, ST_ACCENT, ST_GHOST, ST_DANGER, ST_GO };
 static void button(int id, D2D1_RECT_F r, const wstring& label, int style, bool enabled = true, float size = 28) {
     float a = g_alpha;
     if (!enabled) g_alpha = a * 0.35f;
     if (style == ST_GHOST) outline(r, LINE, 12, 2);
-    else fill(r, style == ST_ACCENT ? ACC : style == ST_DANGER ? REST : style == ST_WORK ? WORK : LINE, 12);
+    else fill(r, style == ST_ACCENT ? ACC : style == ST_DANGER ? RED : style == ST_GO ? GREEN : LINE, 12);
     if (enabled) hit(id, r, 12);
     // Shrink a label that doesn't fit rather than clip it: a translation may be longer.
     float tw = textWidth(label, size, SEMI), room = r.right - r.left - 24;
@@ -300,6 +308,8 @@ static void dialog(const wstring& t, const wstring& body, int yesId, const wstri
 // ---- names
 static const wchar_t* kModeKey[kModes + 1] = { L"mode.stopwatch", L"mode.countdown", L"mode.amrap", L"mode.emom", L"mode.tabata",
                                               L"mode.custom", L"mode.rest", L"mode.strength" };
+// What each timer is good for ("hint.tabata" for "mode.tabata"), shown where it's set up.
+static wstring modeHint(int m) { return tr((L"hint." + wstring(kModeKey[m] + 5)).c_str()); }
 static wstring planName(const Plan& p) { return p.key.empty() ? p.name : tr(p.key.c_str()); }
 static wstring kindName(Kind k) { return tr(k == Kind::Warmup ? L"phase.warmup" : k == Kind::Rest ? L"phase.rest" : L"phase.work"); }
 static wstring stepName(const Step& s) { return s.name.empty() ? kindName(s.kind) : s.name; }
@@ -443,6 +453,7 @@ static void speechTick() {
 
 // ---- text boxes (Win32 EDIT controls over the drawing; the touch keyboard opens when one gets focus)
 enum { E_PLAN = 1, E_STEP, E_PROFILE, E_LIFT };
+enum { T_TICK = 1, T_REFOCUS };  // timers
 struct Edit { HWND h; int id; D2D1_RECT_F r; };
 static std::vector<Edit> g_edits;
 static HFONT g_editFont;
@@ -452,7 +463,16 @@ static const D2D1_RECT_F kPlanBox = { 41, TOP + 34, 640, TOP + 98 }, kProfileBox
 static D2D1_RECT_F stepRow(int i) { return rc(kSteps.left + 16, kSteps.top + 16 + i * 64.f, kSteps.right - 16, kSteps.top + 72 + i * 64.f); }
 static D2D1_RECT_F stepNameBox(int i) { D2D1_RECT_F r = stepRow(i); return rc(r.left + 132, r.top, r.left + 352, r.bottom); }
 
+// Windows 8.1 doesn't raise the touch keyboard for desktop apps by itself, so it's started when a box gets focus. Starting
+// it can take the foreground, and the focus out of the box (it took a second tap), so it's only started when it isn't up,
+// and T_REFOCUS gives the box its focus back.
+static HWND g_typing;  // the box the keyboard was raised for
+static bool touchKeyboardUp() {
+    HWND k = FindWindowW(L"IPTip_Main_Window", nullptr);
+    return k && (GetWindowLongW(k, GWL_STYLE) & (WS_VISIBLE | WS_DISABLED)) == WS_VISIBLE;
+}
 static void showTouchKeyboard() {
+    if (touchKeyboardUp()) return;
     wchar_t dir[MAX_PATH];
     if (!GetEnvironmentVariableW(L"CommonProgramW6432", dir, MAX_PATH)) GetEnvironmentVariableW(L"CommonProgramFiles", dir, MAX_PATH);
     ShellExecuteW(nullptr, L"open", (wstring(dir) + L"\\microsoft shared\\ink\\TabTip.exe").c_str(), nullptr, nullptr, SW_SHOWNORMAL);
@@ -627,12 +647,14 @@ static void drawSetup() {
             float w = (W - 82 - 3 * 24) / 4, l = 41 + i * (w + 24);
             button(B_QUICK + i, rc(l, TOP + 110, l + w, TOP + 430), secsText(q[i]), ST_NORMAL, true, 96);
         }
+        para(modeHint((int)Mode::Rest), rc(41, TOP + 470, W - 41, H - 24), 26, MUTE);
         return;
     }
     label(tr(L"setup.name"), rc(41, TOP, 640, TOP + 30));
     editBox(kPlanBox, planName(g_plan));
     float y = TOP + 124;
     for (Field f : fieldsFor(g_plan.mode)) { fieldRow(f, rc(41, y, 640, y + 84)); y += 92; }
+    para(modeHint((int)g_plan.mode), rc(41, y + 12, 640, H - 76), 24, MUTE);
     if (!g_note.empty()) text(g_note, rc(41, H - 70, 640, H - 24), 24, WARM, SEMI);
 
     std::vector<Step> v = expand(g_plan);
@@ -825,7 +847,15 @@ static void drawSettings() {
         row(L"set.volvoice");
         stepper(B_VOL + 6, B_VOL + 7, rc(cx, y + 6, cx + 300, y + 64), std::to_wstring(g_set.volVoice), g_set.volVoice > 1, g_set.volVoice < 10);
     }
-    text(tr(L"set.version", { L"" APP_VERSION }), rc(41, H - 56, W - 41, H - 16), 22, MUTE);
+    wstring ver = tr(L"set.version", { L"" APP_VERSION });
+    text(ver, rc(41, H - 56, W - 41, H - 16), 22, MUTE);
+    if (g_installed) {  // a copy run from build\ doesn't update
+        Update u = updateState();
+        float bx = 41 + textWidth(ver, 22, REG) + 24, bw = textWidth(tr(L"set.checkupdate"), 22, SEMI) + 48;
+        button(B_UPD_CHECK, rc(bx, H - 62, bx + bw, H - 10), tr(L"set.checkupdate"), ST_NORMAL, u != Update::Checking && u != Update::Downloading, 22);
+        const wchar_t* k = u == Update::Checking ? L"update.checking" : u == Update::UpToDate ? L"update.latest" : u == Update::CheckFailed ? L"update.checkfail" : nullptr;
+        if (k) text(tr(k), rc(bx + bw + 20, H - 56, W - 41, H - 16), 22, u == Update::CheckFailed ? RED : MUTE);
+    }
 }
 
 static void drawLiftSetup() {
@@ -861,7 +891,7 @@ static void drawLiftSetup() {
         label(tr(L"lift.sofar"), rc(720, y, W - 41, y + 30));
         for (int i = 0; i < (int)g_run.session.lifts.size() && i < 6; i++)
             text(g_run.session.lifts[i].name + L" · " + trn(L"lift.sets", g_run.session.setsDone(i)), rc(720, y + 40 + i * 44.f, W - 41, y + 80 + i * 44.f), 26, FG);
-    }
+    } else para(modeHint(kModes), rc(720, TOP + 230, W - 41, H - 80), 24, MUTE);
     if (!g_note.empty()) text(g_note, rc(41, H - 70, W - 41, H - 24), 24, WARM, SEMI);
 }
 
@@ -878,9 +908,9 @@ static void drawLift() {
     title(se.profile + L" · " + l.name, x);
     D2D1_RECT_F main = rc(27, TOP, 900, 620);
     if (se.liftDone()) {
-        text(tr(L"lift.complete", { l.name }), rc(main.left + 20, main.top + 40, main.right, main.top + 120), 52, WORK, SEMI);
+        text(tr(L"lift.complete", { l.name }), rc(main.left + 20, main.top + 40, main.right, main.top + 120), 52, GREEN, SEMI);
         text(trn(L"lift.sets", done), rc(main.left + 20, main.top + 130, main.right, main.top + 190), 36, FG);
-        text(g_liftSaved ? tr(L"lift.saved", { se.profile }) : tr(L"lift.saveerr"), rc(main.left + 20, main.top + 200, main.right, main.top + 250), 26, g_liftSaved ? MUTE : REST);
+        text(g_liftSaved ? tr(L"lift.saved", { se.profile }) : tr(L"lift.saveerr"), rc(main.left + 20, main.top + 200, main.right, main.top + 250), 26, g_liftSaved ? MUTE : RED);
         button(B_NEXT_LIFT, rc(27, 640, 680, H - 20), tr(L"lift.next"), ST_ACCENT, true, 36);
         button(B_FINISH, rc(700, 640, W - 27, H - 20), tr(L"lift.finish"), ST_NORMAL, true, 36);
         return;
@@ -907,7 +937,7 @@ static void drawLift() {
                 text(tr(L"lift.prev", { std::to_wstring(++k), setText(se.log[i]) }), rc(main.left + 40, y, main.right, y + 40), 26, MUTE);
                 y += 40;
             }
-        button(B_SETDONE, rc(27, 640, W - 27, H - 20), tr(L"lift.setdone"), ST_WORK, true, 48);
+        button(B_SETDONE, rc(27, 640, W - 27, H - 20), tr(L"lift.setdone"), ST_GO, true, 48);
     }
     // this set's reps and weight
     D2D1_RECT_F p = rc(930, TOP, W - 27, 620);
@@ -935,7 +965,7 @@ static void drawLiftSummary() {
         text(sets, rc(r.left + 580, r.top, r.right - 28, r.bottom), 26, FG);
         y += 112;
     }
-    text(g_liftSaved ? tr(L"lift.saved", { se.profile }) : tr(L"lift.saveerr"), rc(41, H - 70, W - 41, H - 24), 24, g_liftSaved ? MUTE : REST);
+    text(g_liftSaved ? tr(L"lift.saved", { se.profile }) : tr(L"lift.saveerr"), rc(41, H - 70, W - 41, H - 24), 24, g_liftSaved ? MUTE : RED);
 }
 
 static void layout(float w, float h) {
@@ -964,8 +994,8 @@ static void draw(float w, float h) {
     if (g_dialog == D_EXIT) dialog(tr(L"dlg.exit"), tr(L"dlg.exitbody"), B_EXIT_YES, tr(L"btn.exit"), ST_DANGER);
     if (g_dialog == D_DELETE) dialog(tr(L"dlg.delete", { planName(g_plan) }), tr(L"dlg.deletebody"), B_DEL_YES, tr(L"btn.delete"), ST_DANGER);
     if (g_dialog == D_END_SESSION) dialog(tr(L"dlg.endsession"), tr(L"dlg.endsessionbody"), B_END_YES, tr(L"lift.end"), ST_ACCENT);
-    // An update is only offered on the home screen, so it never interrupts a workout.
-    Update u = g_screen == HOME && g_dialog == D_NONE ? updateState() : Update::None;
+    // An update is only offered on the home and settings screens, so it never interrupts a workout.
+    Update u = (g_screen == HOME || g_screen == SETTINGS) && g_dialog == D_NONE ? updateState() : Update::None;
     if (u == Update::Available && !g_updateIgnored)
         dialog(tr(L"update.title"), tr(L"update.body", { updateVersion(), L"" APP_VERSION }), B_UPD_YES, tr(L"update.install"), ST_ACCENT, B_UPD_NO, tr(L"update.ignore"));
     else if (u == Update::Failed && !g_updateIgnored)
@@ -1210,6 +1240,7 @@ static void onButton(int id) {
     case B_NO: g_dialog = D_NONE; return;
     case B_UPD_YES: updateInstall(); return;
     case B_UPD_NO: g_updateIgnored = true; return;
+    case B_UPD_CHECK: g_updateIgnored = false; updateCheck(g_exeDir, false); return;
     case B_EXIT_YES: PostQuitMessage(0); return;
     case B_SETTINGS: setScreen(SETTINGS); return;
     case B_PRESETS: setScreen(PRESETS); return;
@@ -1294,6 +1325,11 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_ACTIVATE: keepAwake(LOWORD(wp) != WA_INACTIVE); return 0;  // the screen stays on while the app is in front
     case WM_TIMER: {
+        if (wp == T_REFOCUS) {
+            KillTimer(hwnd, T_REFOCUS);
+            if (GetForegroundWindow() != hwnd && IsWindow(g_typing)) { SetForegroundWindow(hwnd); SetFocus(g_typing); }
+            return 0;
+        }
         timerTick();
         speechTick();
         bool live = g_screen == RUN || (g_screen == LIFT && g_run.session.resting);
@@ -1334,7 +1370,7 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_COMMAND:
-        if (HIWORD(wp) == EN_SETFOCUS) showTouchKeyboard();
+        if (HIWORD(wp) == EN_SETFOCUS) { g_typing = (HWND)lp; showTouchKeyboard(); SetTimer(hwnd, T_REFOCUS, 500, nullptr); }
         if (HIWORD(wp) == EN_CHANGE) {
             wchar_t b[64] = {};
             GetWindowTextW((HWND)lp, b, 64);
@@ -1381,7 +1417,7 @@ static int shot(const wstring& name, const wchar_t* file) {
     } else if (name == L"run-custom") { startWorkout(builtinPresets()[3]); at(10 + 30 + 30 + 20); }
     else if (name == L"done") { startWorkout(defaultPlan(Mode::Tabata)); at(10 + 240 + 1); }
     else if (name == L"presets") setScreen(PRESETS);
-    else if (name == L"settings") setScreen(SETTINGS);
+    else if (name == L"settings") { g_installed = true; setScreen(SETTINGS); }  // as installed, with Check for updates
     else if (name == L"lift-setup") { addProfile(L"Jack"); addProfile(L"Mei"); g_liftProfile = L"Jack"; setScreen(LIFT_SETUP); g_liftName = tr(L"shot.bench"); }
     else if (name == L"lift") lifting(1);
     else if (name == L"lift-rest") { lifting(1); setDone(); at(22); }
@@ -1458,7 +1494,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         return 1;
     }
     makeSounds();
-    updateCheck(g_exeDir);  // only an installed copy checks; silent without Wi-Fi
+    g_installed = updateCheck(g_exeDir);  // only an installed copy checks; silent without Wi-Fi
 
     // One copy only: bring the first one forward.
     CreateMutexW(nullptr, TRUE, L"GymClock.single");
@@ -1493,7 +1529,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
             setScreen(LIFT);
         }
     }
-    SetTimer(g_hwnd, 1, 100, nullptr);
+    SetTimer(g_hwnd, T_TICK, 100, nullptr);
     MSG m;
     while (GetMessageW(&m, nullptr, 0, 0)) { TranslateMessage(&m); DispatchMessageW(&m); }
     return 0;

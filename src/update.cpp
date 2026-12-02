@@ -88,16 +88,20 @@ static bool run(wstring cmd, DWORD flags, bool wait) {
     return code == 0;
 }
 
-void updateCheck(const wstring& exeDir) {
-    if (GetFileAttributesW((exeDir + L"\\uninstall.cmd").c_str()) == INVALID_FILE_ATTRIBUTES) return;  // a development copy
-    std::thread([] {
+bool updateCheck(const wstring& exeDir, bool quiet) {
+    if (GetFileAttributesW((exeDir + L"\\uninstall.cmd").c_str()) == INVALID_FILE_ATTRIBUTES) return false;  // a development copy
+    Update s = g_state;
+    if (s == Update::Checking || s == Update::Downloading || s == Update::Installing) return true;
+    g_state = Update::Checking;
+    std::thread([quiet] {
         string j;
         Release r;
-        if (!get(kLatest, L"Accept: application/vnd.github+json\r\n", &j) || !parseRelease(j, &r)) return;
-        if (versionNumber(r.version) <= versionNumber(APP_VERSION)) return;
+        if (!get(kLatest, L"Accept: application/vnd.github+json\r\n", &j) || !parseRelease(j, &r)) { g_state = quiet ? Update::None : Update::CheckFailed; return; }
+        if (versionNumber(r.version) <= versionNumber(APP_VERSION)) { g_state = quiet ? Update::None : Update::UpToDate; return; }
         { std::lock_guard<std::mutex> l(g_m); g_rel = r; }
         g_state = Update::Available;
     }).detach();
+    return true;
 }
 
 Update updateState() { return g_state; }

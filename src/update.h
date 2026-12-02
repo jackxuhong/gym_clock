@@ -4,11 +4,13 @@
 #include <string.h>
 #include <string>
 
-// Auto-update: at startup, asks GitHub for the latest release on a background thread. If it's newer, the home screen
-// offers it; updateInstall() downloads the zip, checks its SHA-256, unzips it and starts its install.cmd /update, which
-// waits for the app to quit, copies the files and starts the new version.
-enum class Update { None, Available, Downloading, Failed, Installing };
-void updateCheck(const std::wstring& exeDir);  // only for an installed copy (uninstall.cmd next to the exe); silent on any failure
+// Auto-update: at startup, and when Check for updates is tapped in Settings, asks GitHub for the latest release on a
+// background thread. If it's newer, the app offers it; updateInstall() downloads the zip, checks its SHA-256, unzips it
+// and starts its install.cmd /update, which waits for the app to quit, copies the files and starts the new version.
+enum class Update { None, Checking, UpToDate, CheckFailed, Available, Downloading, Failed, Installing };
+// False for a development copy (no uninstall.cmd next to the exe), which never updates. `quiet` (the startup check) ends
+// in None instead of UpToDate or CheckFailed. Does nothing while a check or install is under way.
+bool updateCheck(const std::wstring& exeDir, bool quiet = true);
 Update updateState();
 std::wstring updateVersion();  // the newer version, e.g. L"1.1.0"
 std::wstring updateError();    // why the last updateInstall() failed, as a string key (update.err.*)
