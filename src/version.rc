@@ -1,6 +1,8 @@
-// Version in the exe's file properties. version.h is written by build.cmd from the VERSION file.
+// Version in the exe's file properties, and its icon. version.h is written by build.cmd from the VERSION file.
 #include <winver.h>
 #include "version.h"
+
+1 ICON "gymclock.ico"  // the work/rest dial; made by docs/icon/make-icon.ps1
 
 VS_VERSION_INFO VERSIONINFO
 FILEVERSION APP_MAJOR, APP_MINOR, APP_PATCH, 0
