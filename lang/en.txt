@@ -129,7 +129,7 @@ done.laps.other = {0} laps
 
 presets.none = No presets yet. Set up a workout and tap Save preset.
 
-lift.profile = WHO'S LIFTING
+lift.profile = WHO'S TRAINING
 lift.exercise = EXERCISE
 lift.sofar = THIS SESSION
 lift.sets.one = {0} set
