@@ -99,8 +99,14 @@ static int g_presetIdx = -1;  // the preset it came from, or -1
 static int g_selStep = -1;  // custom step whose name is being edited
 static std::vector<Plan> g_presets;
 static wstring g_note;      // one line under a screen's buttons: saved, or what's wrong
-static float g_scroll, g_scrollMax, g_dragY, g_dragScroll;
-static bool g_dragging;
+// Scrolling lists: each registers its area as it's drawn (beginScroll), and keeps its offset until the screen changes.
+enum { SC_LIST = 1, SC_TOP, SC_PROFILES, SC_PICK, SC_SOFAR };  // scrolling areas; ids only need to differ on a screen
+struct ScrollArea { int id; D2D1_RECT_F r; float max; };
+static std::vector<ScrollArea> g_areas;   // drawn this frame
+static std::map<int, float> g_offs;        // offset by area id
+static int g_dragArea = -1;                // the area a press began in, or -1
+static float g_dragY, g_dragOff;
+static const D2D1_RECT_F* g_clip;          // the area being drawn: taps only land in it
 
 static std::vector<Exercise> g_exList;  // every exercise: the built-ins, then your own
 static wstring g_liftEx;                 // the one picked on Strength's setup (an id), or none
@@ -261,7 +267,10 @@ static wstring secsText(int s) { return clock(s * 1000LL); }
 static wstring kgText(double kg) { wchar_t b[16]; swprintf(b, 16, L"%g", kg); return b; }
 
 static void hit(int id, D2D1_RECT_F r, float rad) {
-    g_hits.push_back({ r, id });
+    D2D1_RECT_F t = r;  // in a list, only the part that shows can be tapped
+    if (g_clip) t = rc(std::max(r.left, g_clip->left), std::max(r.top, g_clip->top), std::min(r.right, g_clip->right), std::min(r.bottom, g_clip->bottom));
+    if (t.right <= t.left || t.bottom <= t.top) return;
+    g_hits.push_back({ t, id });
     if (g_pressed == id) { g_br->SetColor(D2D1::ColorF(0xFFFFFF, 0.12f)); R->FillRoundedRectangle(D2D1::RoundedRect(r, rad, rad), g_br.Get()); }
 }
 enum { ST_NORMAL, ST_ACCENT, ST_GHOST, ST_DANGER, ST_GO };
@@ -295,6 +304,26 @@ static void stepper(int decId, int incId, D2D1_RECT_F r, const wstring& v, bool 
     button(incId, rc(r.right - h, r.top, r.right, r.bottom), L"+", ST_NORMAL, canInc, 40);
     text(v, rc(r.left + h, r.top, r.right - h, r.bottom), size, FG, SEMI, 1, 1);
 }
+// A list in `r`, `h` tall: clips drawing to r and returns how far it's scrolled, to subtract from each row's y.
+// endScroll() ends it, with a thin bar just right of r when there's more than fits.
+static float beginScroll(int id, D2D1_RECT_F r, float h) {
+    float max = std::max(0.f, h - (r.bottom - r.top));
+    float& off = g_offs[id];
+    off = std::clamp(off, 0.f, max);
+    g_areas.push_back({ id, r, max });
+    g_clip = &g_areas.back().r;
+    R->PushAxisAlignedClip(r, D2D1_ANTIALIAS_MODE_ALIASED);
+    return off;
+}
+static void endScroll() {
+    R->PopAxisAlignedClip();
+    g_clip = nullptr;
+    const ScrollArea& a = g_areas.back();
+    if (a.max <= 0) return;
+    float view = a.r.bottom - a.r.top, bar = std::max(48.f, view * view / (view + a.max));
+    float y = a.r.top + (view - bar) * g_offs[a.id] / a.max;
+    fill(rc(a.r.right + 6, y, a.r.right + 12, y + bar), MUTE, 3);
+}
 // A chip sized to its text at (x, y); returns its right edge.
 static float chip(int id, float x, float y, const wstring& s, bool on, float maxRight) {
     float w = std::min(textWidth(s, 24, SEMI) + 40, maxRight - x);
@@ -305,6 +334,7 @@ static float chip(int id, float x, float y, const wstring& s, bool on, float max
     return r.right;
 }
 static void modalShade() {
+    g_areas.clear();  // the lists under it don't scroll
     g_hits.clear();
     float a = g_alpha;
     g_alpha = 0.85f;
@@ -503,8 +533,8 @@ static const D2D1_RECT_F kPlanBox = { 41, TOP + 34, 640, TOP + 98 }, kProfileBox
                          kSteps = { 680, TOP, W - 27, H - 24 };
 static D2D1_RECT_F stepRow(int i) { return rc(kSteps.left + 16, kSteps.top + 16 + i * 64.f, kSteps.right - 16, kSteps.top + 72 + i * 64.f); }
 static D2D1_RECT_F stepNameBox(int i) { D2D1_RECT_F r = stepRow(i); return rc(r.left + 132, r.top, r.left + 352, r.bottom); }
-static const int kProfileRows = 6;  // shortcut: Profiles shows Guest and 5 more; scroll it if a family ever has more
-static D2D1_RECT_F profileRow(int i) { return rc(27, TOP + 130 + i * 76.f, W - 27, TOP + 198 + i * 76.f); }
+static const D2D1_RECT_F kProfileList = { 27, TOP + 130, W - 27, H - 72 };
+static D2D1_RECT_F profileRow(int i) { float y = kProfileList.top + i * 76.f - g_offs[SC_PROFILES]; return rc(27, y, W - 27, y + 68); }
 static D2D1_RECT_F profileNameBox(int i) { D2D1_RECT_F r = profileRow(i); return rc(r.left + 16, r.top + 4, r.left + 640, r.bottom - 4); }
 
 // Windows 8.1 doesn't raise the touch keyboard for desktop apps by itself, so it's started when a box gets focus. Starting
@@ -876,11 +906,9 @@ static void drawPresets() {
     title(tr(L"home.presets"), x);
     const float rowH = 96, top = TOP;
     D2D1_RECT_F list = rc(27, top, W - 27, H - 20);
-    g_scrollMax = std::max(0.f, g_presets.size() * (rowH + 12) - (list.bottom - list.top));
-    g_scroll = std::clamp(g_scroll, 0.f, g_scrollMax);
-    R->PushAxisAlignedClip(list, D2D1_ANTIALIAS_MODE_ALIASED);
+    float off = beginScroll(SC_LIST, list, g_presets.size() * (rowH + 12) - 12);
     for (size_t i = 0; i < g_presets.size(); i++) {
-        float y = top + i * (rowH + 12) - g_scroll;
+        float y = top + i * (rowH + 12) - off;
         if (y > list.bottom || y + rowH < list.top) continue;
         D2D1_RECT_F r = rc(list.left, y, list.right, y + rowH);
         fill(r, PANEL, 14);
@@ -889,7 +917,7 @@ static void drawPresets() {
         text(planSummary(g_presets[i]), rc(r.left + 28, r.top + 54, r.right - 280, r.bottom - 8), 22, MUTE);
         button(B_PSTART + (int)i, rc(r.right - 240, r.top + 16, r.right - 20, r.bottom - 16), tr(L"btn.start"), ST_ACCENT);
     }
-    R->PopAxisAlignedClip();
+    endScroll();
     if (g_presets.empty()) text(tr(L"presets.none"), list, 28, MUTE, REG, 1, 1);
 }
 
@@ -951,16 +979,39 @@ static void drawSettings() {
     }
 }
 
-// g_profiles as chips from (left, top), wrapping at `right`, stopping before `bottom`; the current one lit.
-static void profileChips(float left, float top, float right, float bottom) {
-    float cx = left, cy = top;
-    for (size_t i = 0; i < g_profiles.size(); i++) {
-        wstring n = profileName(g_profiles[i]);
-        float w = textWidth(n, 24, SEMI) + 40;
-        if (cx + w > right && cx > left) { cx = left; cy += 66; }
-        if (cy + 56 > bottom) break;
-        cx = chip(B_PROF + (int)i, cx, cy, n, g_profiles[i] == g_set.profile, right) + 12;
+// Where `labels` go as chips wrapping at `width`: each one's (x, y) from the top left. Returns their height.
+static float chipLayout(const std::vector<wstring>& labels, float width, std::vector<D2D1_POINT_2F>* at) {
+    float cx = 0, cy = 0;
+    at->clear();
+    for (auto& s : labels) {
+        float w = std::min(textWidth(s, 24, SEMI) + 40, width);
+        if (cx + w > width && cx > 0) { cx = 0; cy += 66; }
+        at->push_back({ cx, cy });
+        cx += w + 12;
     }
+    return labels.empty() ? 0 : cy + 56;
+}
+// `labels` as chips in (left, top, right, bottom), wrapping, with ids baseId + i and the one at `lit` lit. They scroll
+// (as area `scrollId`) when they don't fit. Returns the y below them.
+static float chipFlow(int baseId, const std::vector<wstring>& labels, int lit, float left, float top, float right, float bottom,
+                      int scrollId = SC_TOP) {
+    std::vector<D2D1_POINT_2F> at;
+    float h = chipLayout(labels, right - left, &at);
+    bool scroll = top + h > bottom;
+    float off = scroll ? beginScroll(scrollId, rc(left, top, right, bottom), h) : 0;
+    for (size_t i = 0; i < labels.size(); i++) chip(baseId + (int)i, left + at[i].x, top + at[i].y - off, labels[i], (int)i == lit, right);
+    if (scroll) endScroll();
+    return labels.empty() ? top : (scroll ? bottom : top + h) + 10;
+}
+// g_profiles as chips in (left, top, right, bottom), the current one lit.
+static void profileChips(float left, float top, float right, float bottom) {
+    std::vector<wstring> names;
+    int lit = -1;
+    for (size_t i = 0; i < g_profiles.size(); i++) {
+        names.push_back(profileName(g_profiles[i]));
+        if (g_profiles[i] == g_set.profile) lit = (int)i;
+    }
+    chipFlow(B_PROF, names, lit, left, top, right, bottom, SC_PROFILES);
 }
 static void drawProfilePicker() {
     modalShade();
@@ -973,18 +1024,6 @@ static void drawProfilePicker() {
     button(B_NO, rc(d.right - 330, d.bottom - 116, d.right - 40, d.bottom - 36), tr(L"btn.cancel"), ST_NORMAL);
 }
 
-// `labels` as chips from (left, top), wrapping at `right` and stopping before `bottom`, with ids baseId + i and the one
-// at `lit` lit. Returns the y below the last row.
-static float chipFlow(int baseId, const std::vector<wstring>& labels, int lit, float left, float top, float right, float bottom) {
-    float cx = left, cy = top;
-    for (size_t i = 0; i < labels.size(); i++) {
-        float w = textWidth(labels[i], 24, SEMI) + 40;
-        if (cx + w > right && cx > left) { cx = left; cy += 66; }
-        if (cy + 56 > bottom) break;
-        cx = chip(baseId + (int)i, cx, cy, labels[i], (int)i == lit, right) + 12;
-    }
-    return labels.empty() ? top : cy + 66;
-}
 // A "‹" drawn, as not every font has one, in a square ghost button.
 static void backChip(int id, float x, float y) {
     button(id, rc(x, y, x + 56, y + 56), L"", ST_GHOST);
@@ -993,7 +1032,8 @@ static void backChip(int id, float x, float y) {
 }
 static std::vector<int> g_shownParts;  // body parts listed while picking
 static wstring partName(int p) { return tr((L"part." + wstring(kPartId[p])).c_str()); }
-// Picking an exercise: recent ones and the body parts as big buttons, then a body part's exercises.
+// Picking an exercise: recent ones and the body parts as big buttons, then a body part's exercises. Each scrolls when
+// it doesn't fit.
 static void drawPicker(float left, float top, float right, float bottom) {
     if (g_pickLevel == 0) {
         std::vector<wstring> names;
@@ -1002,16 +1042,20 @@ static void drawPicker(float left, float top, float right, float bottom) {
             names.push_back(exName(g_recent[i]));
             if (g_recent[i] == g_liftEx) lit = (int)i;
         }
-        float y = chipFlow(B_RECENT, names, lit, left, top, right, top + 132) + (names.empty() ? 0 : 10);
+        std::vector<D2D1_POINT_2F> at;
+        float h = chipLayout(names, right - left, &at), partsY = names.empty() ? 0 : h + 10;
         g_shownParts.clear();
         for (int p = 0; p < kParts; p++) if (!exercisesIn(p, false).empty()) g_shownParts.push_back(p);
         const float gap = 16, bw = (right - left - 2 * gap) / 3, bh = 72;  // three to a row
+        float addY = partsY + ((g_shownParts.size() + 2) / 3) * (bh + gap);
+        float y0 = top - beginScroll(SC_PICK, rc(left, top, right, bottom), addY + 64);
+        for (size_t i = 0; i < names.size(); i++) chip(B_RECENT + (int)i, left + at[i].x, y0 + at[i].y, names[i], (int)i == lit, right);
         for (size_t i = 0; i < g_shownParts.size(); i++) {
-            float l = left + (i % 3) * (bw + gap), t = y + (i / 3) * (bh + gap);
+            float l = left + (i % 3) * (bw + gap), t = y0 + partsY + (i / 3) * (bh + gap);
             button(B_PART + (int)i, rc(l, t, l + bw, t + bh), partName(g_shownParts[i]), ST_NORMAL, true, 28);
         }
-        y += ((g_shownParts.size() + 2) / 3) * (bh + gap);
-        button(B_PICK_ADD, rc(left, y, right, y + 64), tr(L"pick.add"), ST_GHOST, true, 26);
+        button(B_PICK_ADD, rc(left, y0 + addY, right, y0 + addY + 64), tr(L"pick.add"), ST_GHOST, true, 26);
+        endScroll();
         return;
     }
     backChip(B_PICK_UP, left, top);
@@ -1023,7 +1067,7 @@ static void drawPicker(float left, float top, float right, float bottom) {
         names.push_back(exName(g_exList[g_shownEx[i]]));
         if (g_exList[g_shownEx[i]].id == g_liftEx) lit = (int)i;
     }
-    chipFlow(B_PICKEX, names, lit, left, top + 76, right, bottom);
+    chipFlow(B_PICKEX, names, lit, left, top + 76, right, bottom, SC_PICK);
     if (names.empty()) para(tr(L"pick.none"), rc(left, top + 76, right, bottom), 24, MUTE);
 }
 
@@ -1047,8 +1091,12 @@ static void drawLiftSetup() {
     }
     if (active) {  // what's done so far this session
         label(tr(L"lift.sofar"), rc(720, y, W - 41, y + 30));
-        for (int i = 0; i < (int)g_run.session.lifts.size() && y + 84 + i * 44.f < H - 80; i++)
-            text(liftName(g_run.session.lifts[i]) + L" · " + trn(L"lift.sets", g_run.session.setsDone(i)), rc(720, y + 40 + i * 44.f, W - 41, y + 80 + i * 44.f), 26, FG);
+        const auto& lifts = g_run.session.lifts;
+        D2D1_RECT_F a = rc(720, y + 40, W - 41, H - 80);
+        float t = a.top - beginScroll(SC_SOFAR, a, lifts.size() * 44.f);
+        for (int i = 0; i < (int)lifts.size(); i++)
+            text(liftName(lifts[i]) + L" · " + trn(L"lift.sets", g_run.session.setsDone(i)), rc(720, t + i * 44.f, W - 41, t + i * 44.f + 40), 26, FG);
+        endScroll();
     } else para(modeHint(kModes), rc(720, y, W - 41, H - 80), 24, MUTE);
     if (!g_note.empty()) text(g_note, rc(41, H - 70, W - 41, H - 24), 24, WARM, SEMI);
 }
@@ -1112,9 +1160,13 @@ static void drawLift() {
     stepper(B_KG_DEC, B_KG_INC, rc(p.left + 28, p.top + 282, p.right - 28, p.top + 402), se.kg > 0 ? kgText(se.kg) : L"–", se.kg > 0, se.kg < 999, 56);
 }
 
-// A row per exercise with its sets, from y down to `bottom`.
-static void liftRows(const std::vector<Lift>& lifts, const std::vector<SetLog>& log, float y, float bottom) {
-    for (int i = 0; i < (int)lifts.size() && y + 100 <= bottom; i++) {
+// A row per exercise with its sets, from `top` down to `bottom`, scrolling if they don't fit.
+static void liftRows(const std::vector<Lift>& lifts, const std::vector<SetLog>& log, float top, float bottom) {
+    int rows = 0;
+    for (int i = 0; i < (int)lifts.size(); i++)
+        for (auto& s : log) if (s.lift == i) { rows++; break; }
+    float y = top - beginScroll(SC_LIST, rc(41, top, W - 41, bottom), rows * 112.f - 12);
+    for (int i = 0; i < (int)lifts.size(); i++) {
         int n = 0;
         wstring sets;
         for (auto& s : log) if (s.lift == i) { n++; sets += (sets.empty() ? L"" : L"   ") + setText(s, lifts[i].kind); }
@@ -1126,6 +1178,7 @@ static void liftRows(const std::vector<Lift>& lifts, const std::vector<SetLog>& 
         text(sets, rc(r.left + 580, r.top, r.right - 28, r.bottom), 26, FG);
         y += 112;
     }
+    endScroll();
 }
 static void drawLiftSummary() {
     float x = barButton(B_HOME, tr(L"btn.home"), W - 27, ST_ACCENT);
@@ -1138,11 +1191,9 @@ static void drawLiftSummary() {
 // ---- history
 static void drawHistoryList(D2D1_RECT_F list) {
     const float rowH = 96;
-    g_scrollMax = std::max(0.f, g_hist.size() * (rowH + 12) - (list.bottom - list.top));
-    g_scroll = std::clamp(g_scroll, 0.f, g_scrollMax);
-    R->PushAxisAlignedClip(list, D2D1_ANTIALIAS_MODE_ALIASED);
+    float off = beginScroll(SC_LIST, list, g_hist.size() * (rowH + 12) - 12);
     for (size_t i = 0; i < g_hist.size(); i++) {
-        float y = list.top + i * (rowH + 12) - g_scroll;
+        float y = list.top + i * (rowH + 12) - off;
         if (y > list.bottom || y + rowH < list.top) continue;
         const Entry& e = g_hist[i];
         D2D1_RECT_F r = rc(list.left, y, list.right, y + rowH);
@@ -1162,7 +1213,7 @@ static void drawHistoryList(D2D1_RECT_F list) {
         } else if (wstring res = resultText(e.plan, e.rounds, e.laps.size()); !res.empty()) sub += L" · " + res;
         text(sub, rc(r.left + 28, r.top + 54, r.right - 28, r.bottom - 8), 22, MUTE);
     }
-    R->PopAxisAlignedClip();
+    endScroll();
     if (g_hist.empty()) para(tr(L"history.none"), inset(list, 28), 28, MUTE);
 }
 // This week's workouts and minutes, and a bar per week for the last 8: one series, so no legend; only the tallest bar
@@ -1221,10 +1272,13 @@ static void drawEntry() {
     D2D1_RECT_F p = rc(680, TOP + 70, W - 27, H - 24);
     if (e.plan.mode != Mode::Stopwatch || e.laps.empty()) { stepPreview(e.plan, p); return; }
     fill(p, PANEL, 14);  // a stopwatch's laps
-    for (size_t i = 0; i < e.laps.size() && p.top + 24 + (i + 1) * 54 <= p.bottom; i++) {
+    D2D1_RECT_F a = rc(p.left + 28, p.top + 24, p.right - 28, p.bottom - 16);
+    float y = a.top - beginScroll(SC_LIST, a, e.laps.size() * 54.f - 6);
+    for (size_t i = 0; i < e.laps.size(); i++) {
         long long split = e.laps[i] - (i ? e.laps[i - 1] : 0);
-        text(tr(L"run.lap", { std::to_wstring(i + 1), clock(split) }), rc(p.left + 28, p.top + 24 + i * 54, p.right - 28, p.top + 72 + i * 54), 26, FG);
+        text(tr(L"run.lap", { std::to_wstring(i + 1), clock(split) }), rc(a.left, y + i * 54, a.right, y + i * 54 + 48), 26, FG);
     }
+    endScroll();
 }
 // One exercise's heaviest set (or total reps) per session over time: one series, a 2px line with 10px markers, the
 // latest value labelled, and a recessive grid at the bottom, middle and top of the range.
@@ -1234,7 +1288,7 @@ static void drawProgress() {
     if (g_exercises.empty()) { para(tr(L"progress.none"), rc(41, TOP + 20, W - 41, H - 20), 28, MUTE); return; }
     std::vector<wstring> names;
     for (auto& id : g_exercises) names.push_back(exName(id));
-    float cy = chipFlow(B_EX, names, g_exercise, 41, TOP, W - 41, TOP + 132) - 66;  // two rows of the most recent
+    float cy = chipFlow(B_EX, names, g_exercise, 41, TOP, W - 41, TOP + 132) - 66;  // two rows, then they scroll
     Unit unit;
     auto pts = progress(g_hist, g_exercises[g_exercise], &unit);
     std::sort(pts.begin(), pts.end(), [](const Point& a, const Point& b) { return a.when < b.when; });
@@ -1277,7 +1331,8 @@ static void drawProfiles() {
     label(tr(L"profiles.new"), rc(41, TOP, 660, TOP + 30));
     editBox(kProfileBox, g_newProfile);
     button(B_ADD_PROF, rc(680, TOP + 34, 900, TOP + 98), tr(L"profiles.add"), ST_ACCENT, !trimmed(g_newProfile).empty());
-    for (int i = 0; i < (int)g_profiles.size() && i < kProfileRows; i++) {
+    beginScroll(SC_PROFILES, kProfileList, g_profiles.size() * 76.f - 8);
+    for (int i = 0; i < (int)g_profiles.size(); i++) {
         D2D1_RECT_F r = profileRow(i);
         fill(r, PANEL, 14);
         float br2 = r.right - 16;
@@ -1292,6 +1347,7 @@ static void drawProfiles() {
         button(B_PDEL + i, rc(br2 - 200, r.top + 6, br2, r.bottom - 6), tr(L"btn.delete"), ST_GHOST, true, 24);
         button(B_PREN + i, rc(br2 - 416, r.top + 6, br2 - 216, r.bottom - 6), tr(L"profiles.rename"), ST_GHOST, true, 24);
     }
+    endScroll();
     if (!g_note.empty()) text(g_note, rc(41, H - 64, W - 41, H - 20), 24, WARM, SEMI);
 }
 
@@ -1319,11 +1375,9 @@ static void drawExercises() {
     g_shownEx = exercisesIn(g_manPart, true);
     const float rowH = 76;
     D2D1_RECT_F list = rc(27, top, W - 27, H - 20);
-    g_scrollMax = std::max(0.f, g_shownEx.size() * (rowH + 8) - (list.bottom - list.top));
-    g_scroll = std::clamp(g_scroll, 0.f, g_scrollMax);
-    R->PushAxisAlignedClip(list, D2D1_ANTIALIAS_MODE_ALIASED);
+    float off = beginScroll(SC_LIST, list, g_shownEx.size() * (rowH + 8) - 8);
     for (size_t i = 0; i < g_shownEx.size(); i++) {
-        float y = list.top + i * (rowH + 8) - g_scroll;
+        float y = list.top + i * (rowH + 8) - off;
         if (y > list.bottom || y + rowH < list.top) continue;
         const Exercise& e = g_exList[g_shownEx[i]];
         D2D1_RECT_F r = rc(list.left, y, list.right, y + rowH);
@@ -1340,7 +1394,7 @@ static void drawExercises() {
             button(B_EXROW + (int)i, rc(br2 - 416, r.top + 8, br2 - 216, r.bottom - 8), tr(L"exl.edit"), ST_GHOST, true, 24);
         } else button(B_EXROW + (int)i, rc(br2 - 200, r.top + 8, br2, r.bottom - 8), tr(e.hidden ? L"exl.show" : L"exl.hide"), ST_GHOST, true, 24);
     }
-    R->PopAxisAlignedClip();
+    endScroll();
 }
 // Adding an exercise of your own, or editing one: its name, its body part, and what it logs.
 static void drawExEdit() {
@@ -1379,6 +1433,7 @@ static void layout(float w, float h) {
     g_oy = (h - H * g_scale) / 2;
 }
 static void draw(float w, float h) {
+    g_areas.clear();
     g_hits.clear();
     R->SetTransform(D2D1::Matrix3x2F::Identity());
     R->Clear(D2D1::ColorF(BG));
@@ -1541,7 +1596,7 @@ static void setScreen(Screen s) {
     g_dialog = D_NONE;
     g_note.clear();
     g_selStep = -1;
-    g_scroll = 0;
+    g_offs.clear();
     if (s == SETUP && g_plan.mode != Mode::Rest) addEdit(E_PLAN, kPlanBox, planName(g_plan), 40);
     if (s == PRESETS) g_presets = loadPresets();
     if (s == LIFT_SETUP) {
@@ -1695,7 +1750,7 @@ static void onButton(int id) {
     if (id >= B_PICKEX) { if (id - B_PICKEX < (int)g_shownEx.size()) pickExercise(g_exList[g_shownEx[id - B_PICKEX]].id); return; }
     if (id >= B_PART) {
         if (id - B_PART >= (int)g_shownParts.size()) return;
-        if (g_screen == EXERCISES) { g_manPart = g_shownParts[id - B_PART]; g_scroll = 0; }
+        if (g_screen == EXERCISES) { g_manPart = g_shownParts[id - B_PART]; g_offs.erase(SC_LIST); }
         else { g_pickPart = g_shownParts[id - B_PART]; g_pickLevel = 1; }
         return;
     }
@@ -1911,6 +1966,18 @@ static void onButton(int id) {
     case B_END_YES: endSession(); return;
     }
 }
+// The id of the scrolling list at (x, y) with more than fits, or -1.
+static int areaAt(float x, float y) {
+    for (auto a = g_areas.rbegin(); a != g_areas.rend(); ++a)
+        if (a->max > 0 && x >= a->r.left && x <= a->r.right + 16 && y >= a->r.top && y <= a->r.bottom) return a->id;
+    return -1;
+}
+static void scrollTo(int id, float off) {
+    for (auto& a : g_areas)
+        if (a.id == id) g_offs[id] = std::clamp(off, 0.f, a.max);
+    // a text box is a window over the drawing and can't scroll with its row, so renaming stops
+    if (g_screen == PROFILES && id == SC_PROFILES && g_renameIdx >= 0) { g_renameIdx = -1; dropEdit(E_RENAME); }
+}
 static void onEditChange(int id, const wstring& s) {
     if (id == E_PLAN && s != planName(g_plan)) { g_plan.name = s; g_plan.key.clear(); }
     else if (id == E_STEP && g_selStep >= 0 && g_selStep < (int)g_plan.custom.size()) g_plan.custom[g_selStep].name = s;
@@ -1969,10 +2036,10 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         POINT p = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
         ScreenToClient(hwnd, &p);
         float x = (p.x - g_ox) / g_scale, y = (p.y - g_oy) / g_scale;
-        if (msg == WM_POINTERUPDATE) {  // drag to scroll the presets list; a drag is never a tap
-            if (!g_dragging) return 0;
+        if (msg == WM_POINTERUPDATE) {  // drag to scroll a list; a drag is never a tap
+            if (g_dragArea < 0) return 0;
             if (std::fabs(y - g_dragY) > 12) g_pressed = B_NONE;
-            if (g_pressed == B_NONE) g_scroll = std::clamp(g_dragScroll - (y - g_dragY), 0.f, g_scrollMax);
+            if (g_pressed == B_NONE) scrollTo(g_dragArea, g_dragOff - (y - g_dragY));
             InvalidateRect(hwnd, nullptr, FALSE);
             return 0;
         }
@@ -1981,16 +2048,25 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (x >= h.r.left && x <= h.r.right && y >= h.r.top && y <= h.r.bottom) id = h.id;
         if (msg == WM_POINTERDOWN) {
             g_pressed = id;
-            g_dragging = (g_screen == PRESETS || g_screen == HISTORY || g_screen == EXERCISES) && g_dialog == D_NONE;
+            g_dragArea = areaAt(x, y);
             g_dragY = y;
-            g_dragScroll = g_scroll;
+            g_dragOff = g_dragArea < 0 ? 0 : g_offs[g_dragArea];
             if (!g_edits.empty()) SetFocus(hwnd);  // a tap outside the text boxes ends typing
         } else {
             int pressed = g_pressed;
             g_pressed = B_NONE;
-            g_dragging = false;
+            g_dragArea = -1;
             if (id != B_NONE && id == pressed) onButton(id);
         }
+        InvalidateRect(hwnd, nullptr, FALSE);
+        return 0;
+    }
+    case WM_MOUSEWHEEL:
+    case WM_POINTERWHEEL: {  // a mouse wheel scrolls the list under the pointer
+        POINT p = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
+        ScreenToClient(hwnd, &p);
+        int a = areaAt((p.x - g_ox) / g_scale, (p.y - g_oy) / g_scale);
+        if (a >= 0) scrollTo(a, g_offs[a] - GET_WHEEL_DELTA_WPARAM(wp) / (float)WHEEL_DELTA * 80);
         InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
     }
@@ -2044,6 +2120,37 @@ static void seedHistory() {
     a.rounds = 6;
     a.finished = false;
     saveEntry(L"Jack", a);
+}
+// Lots of everything, to see long lists scroll: 14 profiles, 12 more leg exercises, a session of 9 exercises, and a
+// stopwatch with 20 laps. Use a fresh --data folder: your own exercises are added again each time.
+static void seedLong() {
+    seedHistory();
+    for (int i = 1; i <= 12; i++) addProfile(L"Lifter " + std::to_wstring(i));
+    for (int i = 1; i <= 12; i++) {
+        Exercise e;
+        e.own = true;
+        e.id = newExerciseId(g_exList);
+        e.name = L"Leg move " + std::to_wstring(i);
+        e.part = P_LEGS;
+        g_exList.push_back(e);
+    }
+    saveExercises(g_exList);
+    Entry big;
+    big.when = wallMs() - 3600000;
+    big.secs = 4000;
+    big.strength = true;
+    for (int i = 0; i < 9; i++) {
+        const Exercise& x = g_exList[i * 4];
+        big.lifts.push_back({ exName(x), 3, 90, x.id, x.kind });
+        for (int s = 0; s < 3; s++) big.log.push_back({ i, 10, 20.0 + i * 5, x.kind == ExKind::Hold ? 40 : 0 });
+    }
+    saveEntry(L"Jack", big);
+    Entry sw;
+    sw.when = wallMs() - 2 * 3600000;
+    sw.plan = defaultPlan(Mode::Stopwatch);
+    sw.secs = 1500;
+    for (int i = 1; i <= 20; i++) sw.laps.push_back(i * 75000LL);
+    saveEntry(L"Jack", sw);
 }
 static int shot(const wstring& name, const wchar_t* file) {
     g_shot = true;
@@ -2117,6 +2224,17 @@ static int shot(const wstring& name, const wchar_t* file) {
         for (int i = 0; i < (int)g_exercises.size(); i++) if (g_exercises[i] == L"squat") g_exercise = i;
     }
     else if (name == L"profiles") { seedHistory(); setScreen(PROFILES); }
+    else if (name == L"long-profiles") { seedLong(); setScreen(PROFILES); g_offs[SC_PROFILES] = 300; }
+    else if (name == L"long-picker") { seedLong(); setScreen(HOME); g_profiles = listProfiles(); g_dialog = D_PROFILE; }
+    else if (name == L"long-recent") { seedLong(); openLiftSetup(); pickExercise(L"squat"); }
+    else if (name == L"long-legs") { seedLong(); openLiftSetup(); g_pickLevel = 1; g_pickPart = P_LEGS; g_offs[SC_PICK] = 120; }
+    else if (name == L"long-entry" || name == L"long-laps") {
+        seedLong();
+        setScreen(HISTORY);
+        g_entry = name == L"long-entry" ? 0 : 1;  // the 9-exercise session (an hour ago); else the stopwatch
+        setScreen(ENTRY);
+        g_offs[SC_LIST] = 200;
+    } else if (name == L"long-history") { seedLong(); setScreen(HISTORY); g_offs[SC_LIST] = 400; }
     else return 2;
     UINT w = 1366, h = 768;
     ComPtr<IWICImagingFactory> wic;
