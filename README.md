@@ -19,6 +19,8 @@ Same stack as the bike console, [echelon_win](https://github.com/jackxuhong/eche
 | **Work:** huge digits, the round, and how far through the step | **Rest:** a different colour, and what's next |
 | ![Strength: set 2 of 4](docs/screenshots/strength.png) | ![Tabata in Chinese](docs/screenshots/tabata-zh.png) |
 | **Strength:** a big Set done button, reps and weight logged | **中文:** every screen in English or Simplified Chinese |
+| ![History: past workouts and minutes per week](docs/screenshots/history.png) | ![Progress: the heaviest squat per session](docs/screenshots/progress.png) |
+| **History:** each person's workouts, and minutes per week | **Progress:** the heaviest set of an exercise, session by session |
 
 (Drawn by the app itself with `--shot`.)
 
@@ -35,8 +37,15 @@ If you have an old Windows tablet or laptop collecting dust, try it before you r
 
 Phase 1 is done: Stopwatch (with laps), Countdown, AMRAP (round counter), EMOM, Tabata, custom Intervals (named work
 and rest steps, rounds, sets, rest between sets), quick Rest (30/60/90/120 s), a wall clock on the home screen, and
-Strength sessions (profile, exercise, sets, rest, big **Set done** button, reps and weight per set, several exercises
-per session, logged to CSV). Each timer's setup screen says in a sentence what it's good for. Presets are saved locally with no limit, and six built-in ones can be edited. There are
+Strength sessions (exercise, sets, rest, big **Set done** button, reps and weight per set, several exercises per
+session). Each timer's setup screen says in a sentence what it's good for.
+
+**Profiles and history:** pick who's training on the home screen (Guest is built in; add, rename and delete people in
+Settings → Profiles). Every workout is saved to that person's history, finished or ended early: the time, the rounds
+or laps, and for strength each set's reps and weight. History lists them, with this week's workouts and minutes and a
+chart of the last 8 weeks. Tap one for its details, or to delete it. Progress charts an exercise's heaviest set (or
+total reps, without weight) session by session. A quick Rest isn't saved, nor is a workout ended in its first 30
+seconds. Presets are saved locally with no limit, and six built-in ones can be edited. There are
 countdown beeps, a next-step tone and a final buzzer, each with its own volume, and each can be spoken instead (see
 [Voices](#voices)). The screen stays on, and a workout in progress resumes with the right time left after a crash or
 restart.
@@ -45,7 +54,7 @@ restart.
 
 - `src/engine.h`: the interval engine every mode runs on (monotonic timestamps, so no drift), and strength sessions
 - `src/i18n.cpp`: strings from `lang\*.txt`, with English fallback, `{0}` placeholders and `.one`/`.other` plurals
-- `src/store.cpp`: settings, presets, the workout in progress, and per-profile strength CSVs
+- `src/store.cpp`: settings, presets, the workout in progress, profiles and their history
 - `src/main.cpp`: screens, touch, sound, speech, the bundled font
 - `src/update.cpp`: auto-update from this repo's GitHub Releases, with a SHA-256 check on the download
 - `src/selftest.cpp`: checks, including a 60-minute countdown that must end exactly on time
@@ -65,7 +74,9 @@ tablet and run `install.cmd`. After that, the app offers each new release when i
 updates** in Settings, and installs it by itself. To publish a release, go to the **Actions** tab, pick **release**, then **Run workflow**.
 
 Data goes in `Data\` in the install folder: `settings.txt`, `presets.txt`, `running.txt` (the workout in progress), and
-`Strength\<profile>.csv` (one row per set).
+`History\<profile>.txt` (a block of `key=value` lines per workout). Version 1's strength logs,
+`Strength\<profile>.csv`, are copied into History the first time version 2 starts, and the folder is kept as
+`Strength.imported`.
 
 ## Voices
 
@@ -92,5 +103,5 @@ settings screens.
 
 ## Not in Phase 1
 
-These belong to later phases: workout history, a phone remote, a Bluetooth clicker for Set done, bike and heart-rate
+These belong to later phases: a phone remote, a Bluetooth clicker for Set done, bike and heart-rate
 data, battery monitoring and warnings, idle dimming of the backlight, and voice commands.

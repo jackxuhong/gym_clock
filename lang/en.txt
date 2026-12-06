@@ -24,6 +24,36 @@ btn.start = Start
 
 home.presets = Presets
 home.settings = Settings
+home.history = History
+
+profile.guest = Guest
+profile.pick = Who's training?
+set.profiles = Profiles
+profiles.new = NEW PROFILE
+profiles.add = Add
+profiles.added = Added {0}
+profiles.rename = Rename
+profiles.save = Save
+profiles.taken = That name is already taken
+profiles.builtin = Built in
+
+history.title = {0}'s history
+history.none = No workouts yet. Each one is saved here when it finishes or is ended.
+history.week = THIS WEEK
+history.workouts.one = {0} workout
+history.workouts.other = {0} workouts
+history.minutes = {0} min
+history.weeks = MINUTES PER WEEK
+history.ended = Ended early
+history.progress = Progress
+history.saved = Saved to {0}'s history
+history.saveerr = Couldn't save to the history. Check the Data folder isn't open elsewhere.
+# GetDateFormatEx pictures: a workout's day in lists, and a week's first day under the chart
+history.datefmt = ddd d MMM
+history.weekfmt = d MMM
+progress.kg = HEAVIEST SET (KG)
+progress.reps = TOTAL REPS
+progress.none = No strength sets yet. Log some, and each exercise's progress shows here.
 
 mode.stopwatch = Stopwatch
 mode.countdown = Countdown
@@ -121,8 +151,6 @@ lift.addrest = +30 s
 lift.complete = {0} done
 lift.next = Next exercise
 lift.finish = Finish session
-lift.saved = Saved to {0}'s log
-lift.saveerr = Couldn't save to the log. Check the Data folder isn't open elsewhere.
 lift.summary = {0}'s session
 
 set.language = Language
@@ -171,6 +199,9 @@ dlg.delete = Delete "{0}"?
 dlg.deletebody = The preset is removed for good.
 dlg.endsession = End this session?
 dlg.endsessionbody = Sets done so far are saved.
+dlg.delentry = Delete this workout?
+dlg.delentrybody = It's removed from the history for good.
+dlg.delprofilebody = Their history is deleted too.
 
 # only used for screenshots
 shot.bench = Bench press

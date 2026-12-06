@@ -74,6 +74,17 @@ inline std::vector<Step> expand(const Plan& p) {
         for (auto& s : v) s.set = s.sets = 0;  // one set: don't show "Set 1/1"
     return v;
 }
+// Rounds finished in the first `idx` steps: a round counts once its last work step is done.
+inline int roundsDone(const std::vector<Step>& v, int idx) {
+    int n = 0;
+    for (int i = 0; i < idx && i < (int)v.size(); i++) {
+        if (v[i].kind != Kind::Work || !v[i].rounds) continue;
+        bool last = true;
+        for (int j = i + 1; j < (int)v.size() && v[j].round == v[i].round && v[j].set == v[i].set; j++) last &= v[j].kind != Kind::Work;
+        n += last;
+    }
+    return n;
+}
 inline int totalSecs(const std::vector<Step>& v) {  // 0 if any step counts up
     int t = 0;
     for (auto& s : v) { if (!s.secs) return 0; t += s.secs; }

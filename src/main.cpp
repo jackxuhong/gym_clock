@@ -58,19 +58,21 @@ static std::map<unsigned long long, ComPtr<IDWriteTextFormat>> g_fmts;
 static float g_alpha = 1, g_scale = 1, g_ox = 0, g_oy = 0;
 
 // ---- app state
-enum Screen { HOME, SETUP, RUN, DONE, PRESETS, SETTINGS, LIFT_SETUP, LIFT, LIFT_SUMMARY };
+enum Screen { HOME, SETUP, RUN, DONE, PRESETS, SETTINGS, LIFT_SETUP, LIFT, LIFT_SUMMARY, HISTORY, ENTRY, PROGRESS, PROFILES };
 enum Btn { B_NONE, B_EXIT, B_EXIT_YES, B_NO, B_SETTINGS, B_PRESETS, B_BACK, B_HOME, B_START, B_SAVE, B_DELETE, B_DEL_YES,
            B_PAUSE, B_RESUME, B_SKIP, B_RESTART, B_END, B_LAP, B_ROUND, B_H24, B_H12, B_SPEECH, B_SPEECH_OFF, B_ADD_WORK, B_ADD_REST,
            B_SETDONE, B_REST_SKIP, B_REST_ADD, B_NEXT_LIFT, B_FINISH, B_END_SESSION, B_END_YES, B_UPD_YES, B_UPD_NO, B_UPD_CHECK,
-           B_REPS_DEC, B_REPS_INC, B_KG_DEC, B_KG_INC,
+           B_REPS_DEC, B_REPS_INC, B_KG_DEC, B_KG_INC, B_HISTORY, B_PROFILE, B_PROFILES, B_PROGRESS, B_ADD_PROF, B_REN_SAVE,
+           B_REN_CANCEL, B_DEL_ENTRY, B_DEL_ENTRY_YES, B_DEL_PROF_YES,
            B_MODE = 100,   // + Mode; + kModes is Strength
            B_FIELD = 200,  // + field * 2 (+1 for up)
            B_LANG = 300, B_COLOR = 340, B_VOL = 360, B_SPOKEN = 370, B_QUICK = 380, B_VOICE = 390,
            B_SKIND = 400, B_SNAME = 420, B_SDEC = 440, B_SINC = 460, B_SDEL = 480,  // + custom step
-           B_PROF = 500, B_RECENT = 600,
-           B_PROW = 1000, B_PSTART = 3000 };  // + preset
+           B_PROF = 500, B_RECENT = 600, B_EX = 700, B_PREN = 800, B_PDEL = 900,
+           B_PROW = 1000, B_PSTART = 3000,  // + preset
+           B_HROW = 5000 };                 // + history entry
 enum Field { F_WARMUP, F_WORK, F_REST, F_ROUNDS, F_SETS, F_SETREST, F_LSETS, F_LREST };
-enum Dialog { D_NONE, D_EXIT, D_DELETE, D_END_SESSION };
+enum Dialog { D_NONE, D_EXIT, D_DELETE, D_END_SESSION, D_PROFILE, D_DEL_ENTRY, D_DEL_PROFILE };
 enum Sound { S_BEEP, S_ROUND, S_BUZZ };
 struct Hit { D2D1_RECT_F r; int id; };
 static std::vector<Hit> g_hits;
@@ -96,10 +98,17 @@ static wstring g_note;      // one line under a screen's buttons: saved, or what
 static float g_scroll, g_scrollMax, g_dragY, g_dragScroll;
 static bool g_dragging;
 
-static wstring g_liftProfile, g_liftName;
+static wstring g_liftName;
 static int g_liftSets = 4, g_liftRest = 60;
 static std::vector<wstring> g_profiles, g_recent;
-static bool g_liftSaved = true;
+static bool g_saved = true;   // the last workout or set reached the history
+static std::vector<Entry> g_hist;  // the profile's history, newest first
+static int g_entry;           // the one being looked at
+static std::vector<wstring> g_exercises;  // with progress to show
+static int g_exercise;
+static wstring g_newProfile, g_renameText;
+static int g_renameIdx = -1, g_delIdx = -1;  // into g_profiles
+static Screen g_profilesFrom = SETTINGS;    // where Back goes from Profiles
 static bool g_updateIgnored;  // Ignore hides the update offer until the next start, or Check for updates
 static bool g_installed;      // an installed copy, which can update itself
 
@@ -313,6 +322,16 @@ static wstring modeHint(int m) { return tr((L"hint." + wstring(kModeKey[m] + 5))
 static wstring planName(const Plan& p) { return p.key.empty() ? p.name : tr(p.key.c_str()); }
 static wstring kindName(Kind k) { return tr(k == Kind::Warmup ? L"phase.warmup" : k == Kind::Rest ? L"phase.rest" : L"phase.work"); }
 static wstring stepName(const Step& s) { return s.name.empty() ? kindName(s.kind) : s.name; }
+static wstring profileName(const wstring& p) { return isGuest(p) ? tr(L"profile.guest") : p; }
+static wstring workoutName(const Plan& p) { return planName(p).empty() ? tr(kModeKey[(int)p.mode]) : planName(p); }
+static wstring entryName(const Entry& e) { return e.strength ? tr(kModeKey[kModes]) : workoutName(e.plan); }
+// Rounds or laps done, for the done screen and the history.
+static wstring resultText(const Plan& p, int rounds, size_t laps) {
+    if (p.mode == Mode::Amrap) return trn(L"run.rounds", rounds);
+    if (p.mode == Mode::Stopwatch) return laps ? trn(L"done.laps", (long long)laps) : L"";
+    if (p.mode == Mode::Emom || p.mode == Mode::Tabata || p.mode == Mode::Custom) return trn(L"done.rounds", rounds);
+    return L"";
+}
 static UINT32 kindColor(Kind k) { return k == Kind::Warmup ? WARM : k == Kind::Rest ? REST : WORK; }
 static wstring planSummary(const Plan& p) {
     int t = totalSecs(expand(p));
@@ -452,7 +471,7 @@ static void speechTick() {
 }
 
 // ---- text boxes (Win32 EDIT controls over the drawing; the touch keyboard opens when one gets focus)
-enum { E_PLAN = 1, E_STEP, E_PROFILE, E_LIFT };
+enum { E_PLAN = 1, E_STEP, E_PROFILE, E_LIFT, E_RENAME };
 enum { T_TICK = 1, T_REFOCUS };  // timers
 struct Edit { HWND h; int id; D2D1_RECT_F r; };
 static std::vector<Edit> g_edits;
@@ -462,6 +481,9 @@ static const D2D1_RECT_F kPlanBox = { 41, TOP + 34, 640, TOP + 98 }, kProfileBox
                          kLiftBox = { 41, TOP + 250, 660, TOP + 314 }, kSteps = { 680, TOP, W - 27, H - 24 };
 static D2D1_RECT_F stepRow(int i) { return rc(kSteps.left + 16, kSteps.top + 16 + i * 64.f, kSteps.right - 16, kSteps.top + 72 + i * 64.f); }
 static D2D1_RECT_F stepNameBox(int i) { D2D1_RECT_F r = stepRow(i); return rc(r.left + 132, r.top, r.left + 352, r.bottom); }
+static const int kProfileRows = 6;  // shortcut: Profiles shows Guest and 5 more; scroll it if a family ever has more
+static D2D1_RECT_F profileRow(int i) { return rc(27, TOP + 130 + i * 76.f, W - 27, TOP + 198 + i * 76.f); }
+static D2D1_RECT_F profileNameBox(int i) { D2D1_RECT_F r = profileRow(i); return rc(r.left + 16, r.top + 4, r.left + 640, r.bottom - 4); }
 
 // Windows 8.1 doesn't raise the touch keyboard for desktop apps by itself, so it's started when a box gets focus. Starting
 // it can take the foreground, and the focus out of the box (it took a second tap), so it's only started when it isn't up,
@@ -526,10 +548,7 @@ static wstring trimmed(wstring s) {
 static void setScreen(Screen s);
 static void openSetup(const Plan& p, int presetIdx);
 
-static void clockParts(wstring* hm, wstring* ampm) {
-    SYSTEMTIME t;
-    GetLocalTime(&t);
-    if (g_shot) { t.wHour = 18; t.wMinute = 25; t.wYear = 2026; t.wMonth = 11; t.wDay = 29; t.wDayOfWeek = 0; }
+static wstring hoursMins(const SYSTEMTIME& t, wstring* ampm) {
     wchar_t b[16];
     if (g_set.h24) { swprintf(b, 16, L"%02d:%02d", t.wHour, t.wMinute); ampm->clear(); }
     else {
@@ -538,21 +557,56 @@ static void clockParts(wstring* hm, wstring* ampm) {
         GetTimeFormatEx(tr(L"locale").c_str(), 0, &t, L"tt", a, 16);
         *ampm = a;
     }
-    *hm = b;
+    return b;
+}
+static void clockParts(wstring* hm, wstring* ampm) {
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    if (g_shot) { t.wHour = 18; t.wMinute = 25; t.wYear = 2026; t.wMonth = 11; t.wDay = 29; t.wDayOfWeek = 0; }
+    *hm = hoursMins(t, ampm);
+}
+// fmt: a GetDateFormatEx picture, or null for the long date
+static wstring dateText(const SYSTEMTIME& t, const wchar_t* fmt) {
+    wchar_t b[80] = {};
+    GetDateFormatEx(tr(L"locale").c_str(), fmt ? 0 : DATE_LONGDATE, &t, fmt, b, 80, nullptr);
+    return b;
 }
 static wstring longDate() {
     SYSTEMTIME t;
     GetLocalTime(&t);
     if (g_shot) { t.wYear = 2026; t.wMonth = 11; t.wDay = 29; t.wDayOfWeek = 0; }
-    wchar_t b[80] = {};
-    GetDateFormatEx(tr(L"locale").c_str(), DATE_LONGDATE, &t, nullptr, b, 80, nullptr);
-    return b;
+    return dateText(t, nullptr);
+}
+static SYSTEMTIME localTime(long long wall) {
+    ULARGE_INTEGER x;
+    x.QuadPart = (unsigned long long)wall * 10000;
+    FILETIME u = { x.LowPart, x.HighPart }, l;
+    SYSTEMTIME t = {};
+    FileTimeToLocalFileTime(&u, &l);
+    FileTimeToSystemTime(&l, &t);
+    return t;
+}
+static SYSTEMTIME dayTime(long long day) {  // a localDay() as a date
+    ULARGE_INTEGER x;
+    x.QuadPart = (unsigned long long)day * 864000000000ULL;
+    FILETIME f = { x.LowPart, x.HighPart };
+    SYSTEMTIME t = {};
+    FileTimeToSystemTime(&f, &t);
+    return t;
+}
+// "Sun 29 Nov 18:25", or with the long date
+static wstring whenText(long long wall, bool longForm) {
+    SYSTEMTIME t = localTime(wall);
+    wstring ampm, hm = hoursMins(t, &ampm);
+    return dateText(t, longForm ? nullptr : tr(L"history.datefmt").c_str()) + L"  " + hm + (ampm.empty() ? L"" : L" " + ampm);
 }
 
 static void drawHome() {
     float x = barButton(B_EXIT, tr(L"btn.exit"), W - 27);
     x = barButton(B_SETTINGS, tr(L"home.settings"), x);
     x = barButton(B_PRESETS, tr(L"home.presets"), x);
+    x = barButton(B_HISTORY, tr(L"home.history"), x);
+    x = barButton(B_PROFILE, profileName(g_set.profile), x, ST_NORMAL);  // who's training; tap to switch
     text(longDate(), rc(27, 0, x - 16, BAR), 30, MUTE, SEMI);
     wstring hm, ampm;
     clockParts(&hm, &ampm);
@@ -630,6 +684,25 @@ static void fieldRow(Field f, D2D1_RECT_F r) {
     stepper(B_FIELD + f * 2, B_FIELD + f * 2 + 1, rc(r.right - 300, r.top + 6, r.right, r.bottom - 6), fieldValue(f), v > lo, v < hi);
 }
 
+// The steps a plan runs, listed in `p`, as many as fit.
+static void stepPreview(const Plan& plan, D2D1_RECT_F p) {
+    std::vector<Step> v = expand(plan);
+    fill(p, PANEL, 14);
+    int t = totalSecs(v);
+    label(tr(L"setup.total", { t ? secsText(t) : tr(L"setup.countsup") }), rc(p.left + 28, p.top + 16, p.right - 28, p.top + 70), FG, 34);
+    size_t rows = (size_t)std::max(1.f, (p.bottom - p.top - 86 - 70) / 54);
+    float yy = p.top + 86;
+    for (size_t i = 0; i < v.size() && i < rows; i++, yy += 54) {
+        const Step& s = v[i];
+        R->FillEllipse(D2D1::Ellipse(D2D1::Point2F(p.left + 40, yy + 24), 9, 9), br(kindColor(s.kind)));
+        wstring r = s.rounds ? tr(L"run.round", { std::to_wstring(s.round), std::to_wstring(s.rounds) }) : L"";
+        text(stepName(s), rc(p.left + 64, yy, p.left + 330, yy + 48), 26, FG);
+        text(r, rc(p.left + 330, yy, p.right - 150, yy + 48), 24, MUTE);
+        text(s.secs ? secsText(s.secs) : tr(L"setup.countsup"), rc(p.right - 200, yy, p.right - 28, yy + 48), 26, FG, SEMI, 2);
+    }
+    if (v.size() > rows) text(trn(L"setup.more", (long long)(v.size() - rows)), rc(p.left + 64, yy, p.right - 28, yy + 48), 24, MUTE);
+}
+
 static void drawSetup() {
     bool rest = g_plan.mode == Mode::Rest;
     float x = barButton(B_BACK, tr(L"btn.back"), W - 27);
@@ -686,21 +759,7 @@ static void drawSetup() {
         text(tr(L"setup.total", { t ? secsText(t) : L"–" }), rc(kSteps.left + 24, kSteps.bottom - 60, kSteps.right - 24, kSteps.bottom - 12), 28, FG, SEMI, 2);
         return;
     }
-    // preview of the steps
-    D2D1_RECT_F p = kSteps;
-    fill(p, PANEL, 14);
-    int t = totalSecs(v);
-    label(tr(L"setup.total", { t ? secsText(t) : tr(L"setup.countsup") }), rc(p.left + 28, p.top + 16, p.right - 28, p.top + 70), FG, 34);
-    float yy = p.top + 86;
-    for (size_t i = 0; i < v.size() && i < 8; i++, yy += 54) {
-        const Step& s = v[i];
-        R->FillEllipse(D2D1::Ellipse(D2D1::Point2F(p.left + 40, yy + 24), 9, 9), br(kindColor(s.kind)));
-        wstring r = s.rounds ? tr(L"run.round", { std::to_wstring(s.round), std::to_wstring(s.rounds) }) : L"";
-        text(stepName(s), rc(p.left + 64, yy, p.left + 330, yy + 48), 26, FG);
-        text(r, rc(p.left + 330, yy, p.right - 150, yy + 48), 24, MUTE);
-        text(s.secs ? secsText(s.secs) : tr(L"setup.countsup"), rc(p.right - 200, yy, p.right - 28, yy + 48), 26, FG, SEMI, 2);
-    }
-    if (v.size() > 8) text(trn(L"setup.more", (long long)v.size() - 8), rc(p.left + 64, yy, p.right - 28, yy + 48), 24, MUTE);
+    stepPreview(g_plan, kSteps);
 }
 
 static void drawRun() {
@@ -758,6 +817,9 @@ static void drawRun() {
     }
 }
 
+static void savedLine(const wstring& profile, D2D1_RECT_F r) {
+    text(g_saved ? tr(L"history.saved", { profileName(profile) }) : tr(L"history.saveerr"), r, 24, g_saved ? MUTE : RED);
+}
 static void bigStat(D2D1_RECT_F r, const wstring& name, const wstring& v) {
     fill(r, PANEL, 14);
     label(name, rc(r.left + 28, r.top + 16, r.right - 28, r.top + 50));
@@ -768,17 +830,15 @@ static void drawDone() {
     x = barButton(B_RESTART, tr(L"btn.restart"), x);
     title(tr(L"done.title"), x);
     const Plan& p = g_run.plan;
-    text(planName(p).empty() ? tr(kModeKey[(int)p.mode]) : planName(p), rc(41, TOP, W - 41, TOP + 60), 36, FG, SEMI);
+    text(workoutName(p), rc(41, TOP, W - 41, TOP + 60), 36, FG, SEMI);
     bigStat(rc(41, TOP + 90, 660, TOP + 340), tr(L"done.time"), clock(g_run.timer.stepStart));
-    wstring n;
-    if (p.mode == Mode::Amrap) n = trn(L"run.rounds", g_run.amrapRounds);
-    else if (p.mode == Mode::Stopwatch && !g_run.laps.empty()) n = trn(L"done.laps", (long long)g_run.laps.size());
-    else if (p.mode == Mode::Emom || p.mode == Mode::Tabata || p.mode == Mode::Custom) n = trn(L"done.rounds", (long long)p.rounds * p.sets);
+    wstring n = resultText(p, p.mode == Mode::Amrap ? g_run.amrapRounds : p.rounds * p.sets, g_run.laps.size());
     if (!n.empty()) {
         D2D1_RECT_F r = rc(700, TOP + 90, W - 41, TOP + 340);
         fill(r, PANEL, 14);
         text(n, inset(r, 28), 64, FG, SEMI, 1, 1);
     }
+    savedLine(g_run.session.profile, rc(41, H - 70, W - 41, H - 24));
 }
 
 static void drawPresets() {
@@ -805,6 +865,7 @@ static void drawPresets() {
 
 static void drawSettings() {
     float x = barButton(B_BACK, tr(L"btn.back"), W - 27, ST_ACCENT);
+    x = barButton(B_PROFILES, tr(L"set.profiles"), x);
     title(tr(L"home.settings"), x);
     float y = TOP, rh = 74, cx = 460;
     auto row = [&](const wchar_t* key) { label(tr(key), rc(41, y, cx - 20, y + rh - 12), FG, 28); };
@@ -858,23 +919,36 @@ static void drawSettings() {
     }
 }
 
+// g_profiles as chips from (left, top), wrapping at `right`, stopping before `bottom`; the current one lit.
+static void profileChips(float left, float top, float right, float bottom) {
+    float cx = left, cy = top;
+    for (size_t i = 0; i < g_profiles.size(); i++) {
+        wstring n = profileName(g_profiles[i]);
+        float w = textWidth(n, 24, SEMI) + 40;
+        if (cx + w > right && cx > left) { cx = left; cy += 66; }
+        if (cy + 56 > bottom) break;
+        cx = chip(B_PROF + (int)i, cx, cy, n, g_profiles[i] == g_set.profile, right) + 12;
+    }
+}
+static void drawProfilePicker() {
+    modalShade();
+    D2D1_RECT_F d = rc(W / 2 - 440, 150, W / 2 + 440, 600);
+    fill(d, PANEL, 16);
+    outline(d, LINE, 16, 2);
+    text(tr(L"profile.pick"), rc(d.left + 40, d.top + 30, d.right - 40, d.top + 90), 36, FG, SEMI);
+    profileChips(d.left + 40, d.top + 110, d.right - 40, d.bottom - 130);
+    button(B_PROFILES, rc(d.left + 40, d.bottom - 116, d.left + 330, d.bottom - 36), tr(L"set.profiles"), ST_NORMAL);
+    button(B_NO, rc(d.right - 330, d.bottom - 116, d.right - 40, d.bottom - 36), tr(L"btn.cancel"), ST_NORMAL);
+}
+
 static void drawLiftSetup() {
     bool active = g_run.kind == Running::STRENGTH;
     float x = barButton(B_BACK, tr(L"btn.back"), W - 27);
     x = barButton(B_START, tr(L"btn.start"), x, ST_ACCENT);
     title(tr(L"mode.strength"), x);
     label(tr(L"lift.profile"), rc(41, TOP, 660, TOP + 30));
-    if (active) text(g_run.session.profile, kProfileBox, 34, FG, SEMI);
-    else {
-        editBox(kProfileBox, g_liftProfile);
-        float cx = 41, cy = TOP + 110;
-        for (size_t i = 0; i < g_profiles.size() && cy < TOP + 200; i++) {
-            float w = textWidth(g_profiles[i], 24, SEMI) + 40;
-            if (cx + w > 660 && cx > 41) { cx = 41; cy += 66; }
-            if (cy >= TOP + 200) break;
-            cx = chip(B_PROF + (int)i, cx, cy, g_profiles[i], g_profiles[i] == trimmed(g_liftProfile), 660) + 12;
-        }
-    }
+    if (active) text(profileName(g_run.session.profile), kProfileBox, 34, FG, SEMI);
+    else profileChips(41, TOP + 40, 660, TOP + 200);  // picks who's training for the whole app
     label(tr(L"lift.exercise"), rc(41, TOP + 216, 660, TOP + 246));
     editBox(kLiftBox, g_liftName);
     float cx = 41, cy = TOP + 326;
@@ -905,12 +979,12 @@ static void drawLift() {
     const Lift& l = se.lifts.back();
     int done = se.setsDone(se.curLift());
     float x = barButton(B_END_SESSION, tr(L"lift.end"), W - 27);
-    title(se.profile + L" · " + l.name, x);
+    title(profileName(se.profile) + L" · " + l.name, x);
     D2D1_RECT_F main = rc(27, TOP, 900, 620);
     if (se.liftDone()) {
         text(tr(L"lift.complete", { l.name }), rc(main.left + 20, main.top + 40, main.right, main.top + 120), 52, GREEN, SEMI);
         text(trn(L"lift.sets", done), rc(main.left + 20, main.top + 130, main.right, main.top + 190), 36, FG);
-        text(g_liftSaved ? tr(L"lift.saved", { se.profile }) : tr(L"lift.saveerr"), rc(main.left + 20, main.top + 200, main.right, main.top + 250), 26, g_liftSaved ? MUTE : RED);
+        savedLine(se.profile, rc(main.left + 20, main.top + 200, main.right, main.top + 250));
         button(B_NEXT_LIFT, rc(27, 640, 680, H - 20), tr(L"lift.next"), ST_ACCENT, true, 36);
         button(B_FINISH, rc(700, 640, W - 27, H - 20), tr(L"lift.finish"), ST_NORMAL, true, 36);
         return;
@@ -948,24 +1022,189 @@ static void drawLift() {
     stepper(B_KG_DEC, B_KG_INC, rc(p.left + 28, p.top + 282, p.right - 28, p.top + 402), se.kg > 0 ? kgText(se.kg) : L"–", se.kg > 0, se.kg < 999, 56);
 }
 
-static void drawLiftSummary() {
-    float x = barButton(B_HOME, tr(L"btn.home"), W - 27, ST_ACCENT);
-    const Session& se = g_run.session;
-    title(tr(L"lift.summary", { se.profile }), x);
-    float y = TOP + 10;
-    for (int i = 0; i < (int)se.lifts.size() && y < H - 120; i++) {
-        int n = se.setsDone(i);
-        if (!n) continue;
+// A row per exercise with its sets, from y down to `bottom`.
+static void liftRows(const std::vector<Lift>& lifts, const std::vector<SetLog>& log, float y, float bottom) {
+    for (int i = 0; i < (int)lifts.size() && y + 100 <= bottom; i++) {
+        int n = 0;
         wstring sets;
-        for (auto& s : se.log) if (s.lift == i) sets += (sets.empty() ? L"" : L"   ") + setText(s);
+        for (auto& s : log) if (s.lift == i) { n++; sets += (sets.empty() ? L"" : L"   ") + setText(s); }
+        if (!n) continue;
         D2D1_RECT_F r = rc(41, y, W - 41, y + 100);
         fill(r, PANEL, 14);
-        text(se.lifts[i].name, rc(r.left + 28, r.top + 8, r.left + 560, r.top + 56), 32, FG, SEMI);
+        text(lifts[i].name, rc(r.left + 28, r.top + 8, r.left + 560, r.top + 56), 32, FG, SEMI);
         text(trn(L"lift.sets", n), rc(r.left + 28, r.top + 54, r.left + 560, r.bottom - 8), 24, MUTE);
         text(sets, rc(r.left + 580, r.top, r.right - 28, r.bottom), 26, FG);
         y += 112;
     }
-    text(g_liftSaved ? tr(L"lift.saved", { se.profile }) : tr(L"lift.saveerr"), rc(41, H - 70, W - 41, H - 24), 24, g_liftSaved ? MUTE : RED);
+}
+static void drawLiftSummary() {
+    float x = barButton(B_HOME, tr(L"btn.home"), W - 27, ST_ACCENT);
+    const Session& se = g_run.session;
+    title(tr(L"lift.summary", { profileName(se.profile) }), x);
+    liftRows(se.lifts, se.log, TOP + 10, H - 80);
+    savedLine(se.profile, rc(41, H - 70, W - 41, H - 24));
+}
+
+// ---- history
+static void drawHistoryList(D2D1_RECT_F list) {
+    const float rowH = 96;
+    g_scrollMax = std::max(0.f, g_hist.size() * (rowH + 12) - (list.bottom - list.top));
+    g_scroll = std::clamp(g_scroll, 0.f, g_scrollMax);
+    R->PushAxisAlignedClip(list, D2D1_ANTIALIAS_MODE_ALIASED);
+    for (size_t i = 0; i < g_hist.size(); i++) {
+        float y = list.top + i * (rowH + 12) - g_scroll;
+        if (y > list.bottom || y + rowH < list.top) continue;
+        const Entry& e = g_hist[i];
+        D2D1_RECT_F r = rc(list.left, y, list.right, y + rowH);
+        fill(r, PANEL, 14);
+        hit(B_HROW + (int)i, r, 14);
+        wstring tag = e.finished ? L"" : tr(L"history.ended");
+        float tw = tag.empty() ? 0 : textWidth(tag, 22, SEMI) + 28;
+        text(entryName(e), rc(r.left + 28, r.top + 8, r.right - 28 - tw, r.top + 56), 30, FG, SEMI);
+        text(tag, rc(r.right - 28 - tw, r.top + 8, r.right - 28, r.top + 56), 22, WARM, SEMI, 2);
+        wstring sub = whenText(e.when, false);
+        if (e.secs) sub += L" · " + clock(e.secs * 1000LL);
+        if (e.strength) {
+            wstring names;
+            for (int k = 0; k < (int)e.lifts.size(); k++)
+                for (auto& s : e.log) if (s.lift == k) { names += (names.empty() ? L"" : L", ") + e.lifts[k].name; break; }
+            sub += L" · " + names;
+        } else if (wstring res = resultText(e.plan, e.rounds, e.laps.size()); !res.empty()) sub += L" · " + res;
+        text(sub, rc(r.left + 28, r.top + 54, r.right - 28, r.bottom - 8), 22, MUTE);
+    }
+    R->PopAxisAlignedClip();
+    if (g_hist.empty()) para(tr(L"history.none"), inset(list, 28), 28, MUTE);
+}
+// This week's workouts and minutes, and a bar per week for the last 8: one series, so no legend; only the tallest bar
+// is labelled.
+static void drawWeeks(D2D1_RECT_F p) {
+    fill(p, PANEL, 14);
+    auto wk = weekTotals(g_hist, wallMs(), 8);
+    const Week& cur = wk.back();
+    label(tr(L"history.week"), rc(p.left + 28, p.top + 20, p.right - 28, p.top + 54));
+    text(trn(L"history.workouts", cur.workouts), rc(p.left + 28, p.top + 60, p.right - 28, p.top + 124), 48, FG, SEMI);
+    text(tr(L"history.minutes", { std::to_wstring(cur.secs / 60) }), rc(p.left + 28, p.top + 124, p.right - 28, p.top + 170), 32, MUTE, SEMI);
+    label(tr(L"history.weeks"), rc(p.left + 28, p.top + 220, p.right - 28, p.top + 254));
+    D2D1_RECT_F c = rc(p.left + 28, p.top + 310, p.right - 28, p.bottom - 56);
+    int top = 30 * 60, tall = 0;  // the scale reaches at least 30 min, so a short week doesn't fill it
+    for (int i = 0; i < (int)wk.size(); i++) if (wk[i].secs > wk[tall].secs) tall = i;
+    top = std::max(top, wk[tall].secs);
+    float bw = (c.right - c.left) / wk.size(), h = c.bottom - c.top;
+    for (int i = 0; i < (int)wk.size(); i++) {
+        float l = c.left + i * bw + 6, r = c.left + (i + 1) * bw - 6, bh = h * wk[i].secs / top;
+        if (bh < 1) continue;
+        fill(rc(l, c.bottom - bh, r, c.bottom), ACC, std::min(4.f, bh / 2));  // rounded top...
+        fill(rc(l, c.bottom - std::min(bh, 4.f), r, c.bottom), ACC);        // ...square on the baseline
+        if (i == tall)
+            text(tr(L"history.minutes", { std::to_wstring(wk[i].secs / 60) }), rc(l - 40, c.bottom - bh - 36, r + 40, c.bottom - bh - 4), 20, FG, SEMI, 1, 2);
+    }
+    fill(rc(c.left, c.bottom, c.right, c.bottom + 1), LINE);
+    wstring fmt = tr(L"history.weekfmt");
+    text(dateText(dayTime(wk.front().day0), fmt.c_str()), rc(c.left, c.bottom + 8, c.left + 200, c.bottom + 40), 20, MUTE);
+    text(dateText(dayTime(wk.back().day0), fmt.c_str()), rc(c.right - 200, c.bottom + 8, c.right, c.bottom + 40), 20, MUTE, REG, 2);
+}
+static void drawHistory() {
+    float x = barButton(B_BACK, tr(L"btn.back"), W - 27);
+    x = barButton(B_PROGRESS, tr(L"history.progress"), x, ST_GHOST, !g_exercises.empty());
+    title(tr(L"history.title", { profileName(g_set.profile) }), x);
+    drawHistoryList(rc(27, TOP, 860, H - 20));
+    drawWeeks(rc(884, TOP, W - 27, H - 20));
+}
+static void drawEntry() {
+    if (g_entry < 0 || g_entry >= (int)g_hist.size()) return;
+    const Entry& e = g_hist[g_entry];
+    float x = barButton(B_BACK, tr(L"btn.back"), W - 27);
+    x = barButton(B_DEL_ENTRY, tr(L"btn.delete"), x);
+    title(entryName(e), x);
+    wstring sub = whenText(e.when, true);
+    if (e.strength && e.secs) sub += L" · " + clock(e.secs * 1000LL);  // a timer's is shown big below
+    if (!e.finished) sub += L" · " + tr(L"history.ended");
+    text(sub, rc(41, TOP, W - 41, TOP + 50), 28, MUTE, SEMI);
+    if (e.strength) { liftRows(e.lifts, e.log, TOP + 70, H - 20); return; }
+    bigStat(rc(41, TOP + 70, 660, TOP + 320), tr(L"done.time"), clock(e.secs * 1000LL));
+    wstring n = resultText(e.plan, e.rounds, e.laps.size());
+    if (!n.empty()) {
+        D2D1_RECT_F r = rc(41, TOP + 340, 660, TOP + 500);
+        fill(r, PANEL, 14);
+        text(n, inset(r, 28), 56, FG, SEMI, 1, 1);
+    }
+    D2D1_RECT_F p = rc(680, TOP + 70, W - 27, H - 24);
+    if (e.plan.mode != Mode::Stopwatch || e.laps.empty()) { stepPreview(e.plan, p); return; }
+    fill(p, PANEL, 14);  // a stopwatch's laps
+    for (size_t i = 0; i < e.laps.size() && p.top + 24 + (i + 1) * 54 <= p.bottom; i++) {
+        long long split = e.laps[i] - (i ? e.laps[i - 1] : 0);
+        text(tr(L"run.lap", { std::to_wstring(i + 1), clock(split) }), rc(p.left + 28, p.top + 24 + i * 54, p.right - 28, p.top + 72 + i * 54), 26, FG);
+    }
+}
+// One exercise's heaviest set (or total reps) per session over time: one series, a 2px line with 10px markers, the
+// latest value labelled, and a recessive grid at the bottom, middle and top of the range.
+static void drawProgress() {
+    float x = barButton(B_BACK, tr(L"btn.back"), W - 27);
+    title(tr(L"history.progress") + L" · " + profileName(g_set.profile), x);
+    if (g_exercises.empty()) { para(tr(L"progress.none"), rc(41, TOP + 20, W - 41, H - 20), 28, MUTE); return; }
+    float cx = 41, cy = TOP;
+    for (size_t i = 0; i < g_exercises.size(); i++) {
+        float w = textWidth(g_exercises[i], 24, SEMI) + 40;
+        if (cx + w > W - 41 && cx > 41) { cx = 41; cy += 66; }
+        if (cy > TOP + 66) break;  // two rows of the most recent
+        cx = chip(B_EX + (int)i, cx, cy, g_exercises[i], (int)i == g_exercise, W - 41) + 12;
+    }
+    bool kg;
+    auto pts = progress(g_hist, g_exercises[g_exercise], &kg);
+    std::sort(pts.begin(), pts.end(), [](const Point& a, const Point& b) { return a.when < b.when; });
+    D2D1_RECT_F p = rc(27, cy + 80, W - 27, H - 20);
+    fill(p, PANEL, 14);
+    label(tr(kg ? L"progress.kg" : L"progress.reps"), rc(p.left + 28, p.top + 16, p.right - 28, p.top + 50));
+    if (pts.empty()) return;
+    D2D1_RECT_F c = rc(p.left + 110, p.top + 80, p.right - 60, p.bottom - 56);
+    double lo = pts[0].v, hi = pts[0].v;
+    for (auto& q : pts) { lo = std::min(lo, q.v); hi = std::max(hi, q.v); }
+    // grid lines on round numbers: steps of 5 (kg or reps), an even number of them so the middle one is round too
+    lo = std::max(0.0, std::floor(lo / 5 - 0.5) * 5);
+    hi = std::ceil(hi / 5 + 0.5) * 5;
+    if ((int)std::lround((hi - lo) / 5) % 2) hi += 5;
+    auto px = [&](long long when) { return pts.size() < 2 ? (c.left + c.right) / 2 : c.left + (float)(when - pts[0].when) / (pts.back().when - pts[0].when) * (c.right - c.left); };
+    auto py = [&](double v) { return c.bottom - (float)((v - lo) / (hi - lo)) * (c.bottom - c.top); };
+    for (int g = 0; g <= 2; g++) {
+        double v = lo + (hi - lo) * g / 2;
+        fill(rc(c.left, py(v), c.right, py(v) + 1), LINE);
+        text(kgText(v), rc(p.left + 16, py(v) - 16, c.left - 16, py(v) + 16), 20, MUTE, REG, 2);
+    }
+    for (size_t i = 1; i < pts.size(); i++)
+        R->DrawLine(D2D1::Point2F(px(pts[i - 1].when), py(pts[i - 1].v)), D2D1::Point2F(px(pts[i].when), py(pts[i].v)), br(ACC), 2);
+    for (auto& q : pts) {
+        R->FillEllipse(D2D1::Ellipse(D2D1::Point2F(px(q.when), py(q.v)), 7, 7), br(PANEL));  // a ring of surface where the line meets it
+        R->FillEllipse(D2D1::Ellipse(D2D1::Point2F(px(q.when), py(q.v)), 5, 5), br(ACC));
+    }
+    const Point& last = pts.back();
+    wstring lv = kg ? kgText(last.v) : std::to_wstring((int)last.v);
+    text(lv, rc(px(last.when) - 100, py(last.v) - 48, px(last.when) + 40, py(last.v) - 12), 26, FG, SEMI, 2, 2);
+    wstring fmt = tr(L"history.datefmt");
+    text(dateText(localTime(pts[0].when), fmt.c_str()), rc(c.left - 60, c.bottom + 10, c.left + 240, c.bottom + 42), 20, MUTE);
+    if (pts.size() > 1) text(dateText(localTime(last.when), fmt.c_str()), rc(c.right - 240, c.bottom + 10, c.right + 40, c.bottom + 42), 20, MUTE, REG, 2);
+}
+static void drawProfiles() {
+    float x = barButton(B_BACK, tr(L"btn.back"), W - 27);
+    title(tr(L"set.profiles"), x);
+    label(tr(L"profiles.new"), rc(41, TOP, 660, TOP + 30));
+    editBox(kProfileBox, g_newProfile);
+    button(B_ADD_PROF, rc(680, TOP + 34, 900, TOP + 98), tr(L"profiles.add"), ST_ACCENT, !trimmed(g_newProfile).empty());
+    for (int i = 0; i < (int)g_profiles.size() && i < kProfileRows; i++) {
+        D2D1_RECT_F r = profileRow(i);
+        fill(r, PANEL, 14);
+        float br2 = r.right - 16;
+        if (i == g_renameIdx) {
+            editBox(profileNameBox(i), g_renameText);
+            button(B_REN_CANCEL, rc(br2 - 200, r.top + 6, br2, r.bottom - 6), tr(L"btn.cancel"), ST_NORMAL, true, 24);
+            button(B_REN_SAVE, rc(br2 - 416, r.top + 6, br2 - 216, r.bottom - 6), tr(L"profiles.save"), ST_ACCENT, true, 24);
+            continue;
+        }
+        text(profileName(g_profiles[i]), rc(r.left + 28, r.top, r.left + 640, r.bottom), 30, g_profiles[i] == g_set.profile ? ACC : FG, SEMI);
+        if (isGuest(g_profiles[i])) { text(tr(L"profiles.builtin"), rc(br2 - 416, r.top, br2, r.bottom), 24, MUTE, REG, 2); continue; }
+        button(B_PDEL + i, rc(br2 - 200, r.top + 6, br2, r.bottom - 6), tr(L"btn.delete"), ST_GHOST, true, 24);
+        button(B_PREN + i, rc(br2 - 416, r.top + 6, br2 - 216, r.bottom - 6), tr(L"profiles.rename"), ST_GHOST, true, 24);
+    }
+    if (!g_note.empty()) text(g_note, rc(41, H - 64, W - 41, H - 20), 24, WARM, SEMI);
 }
 
 static void layout(float w, float h) {
@@ -990,8 +1229,16 @@ static void draw(float w, float h) {
     case LIFT_SETUP: drawLiftSetup(); break;
     case LIFT: drawLift(); break;
     case LIFT_SUMMARY: drawLiftSummary(); break;
+    case HISTORY: drawHistory(); break;
+    case ENTRY: drawEntry(); break;
+    case PROGRESS: drawProgress(); break;
+    case PROFILES: drawProfiles(); break;
     }
     if (g_dialog == D_EXIT) dialog(tr(L"dlg.exit"), tr(L"dlg.exitbody"), B_EXIT_YES, tr(L"btn.exit"), ST_DANGER);
+    if (g_dialog == D_PROFILE) drawProfilePicker();
+    if (g_dialog == D_DEL_ENTRY) dialog(tr(L"dlg.delentry"), tr(L"dlg.delentrybody"), B_DEL_ENTRY_YES, tr(L"btn.delete"), ST_DANGER);
+    if (g_dialog == D_DEL_PROFILE && g_delIdx >= 0 && g_delIdx < (int)g_profiles.size())
+        dialog(tr(L"dlg.delete", { profileName(g_profiles[g_delIdx]) }), tr(L"dlg.delprofilebody"), B_DEL_PROF_YES, tr(L"btn.delete"), ST_DANGER);
     if (g_dialog == D_DELETE) dialog(tr(L"dlg.delete", { planName(g_plan) }), tr(L"dlg.deletebody"), B_DEL_YES, tr(L"btn.delete"), ST_DANGER);
     if (g_dialog == D_END_SESSION) dialog(tr(L"dlg.endsession"), tr(L"dlg.endsessionbody"), B_END_YES, tr(L"lift.end"), ST_ACCENT);
     // An update is only offered on the home and settings screens, so it never interrupts a workout.
@@ -1023,11 +1270,40 @@ static void startWorkout(const Plan& p) {
     g_run = Running();
     g_run.kind = Running::WORKOUT;
     g_run.plan = p;
+    g_run.session.profile = g_set.profile;
+    g_run.session.startWall = wallMs();
     g_run.timer.start(expand(p), nowMs());
     stepChanged();
     announce();
     saveRun();
     setScreen(RUN);
+}
+// Puts the timer workout in its profile's history. A quick rest isn't a workout, and one ended in its first 30 s was
+// probably started by mistake.
+static void recordWorkout(bool finished) {
+    const Timer& t = g_run.timer;
+    long long act = finished ? t.stepStart : t.active(nowMs());
+    if (g_shot || g_run.plan.mode == Mode::Rest || (!finished && act < 30000)) return;
+    Entry e;
+    e.when = g_run.session.startWall;
+    e.secs = (int)(act / 1000);
+    e.finished = finished;
+    e.plan = g_run.plan;
+    e.rounds = g_run.plan.mode == Mode::Amrap ? g_run.amrapRounds : roundsDone(t.steps, t.idx);
+    e.laps = g_run.laps;
+    g_saved = saveEntry(g_run.session.profile, e);
+}
+// Puts the strength session in the history, again each time an exercise is done, so it grows as the session goes on.
+static void recordSession() {
+    const Session& se = g_run.session;
+    if (g_shot || se.log.empty()) return;
+    Entry e;
+    e.when = se.startWall;
+    e.secs = (int)((wallMs() - se.startWall) / 1000);
+    e.strength = true;
+    e.lifts = se.lifts;
+    e.log = se.log;
+    g_saved = saveEntry(se.profile, e);
 }
 static void startRest(int secs) {  // a strength rest
     Plan p = defaultPlan(Mode::Rest);
@@ -1051,6 +1327,7 @@ static void advanced() {
     } else if (g_run.timer.done()) {
         play(S_BUZZ);
         say(tr(L"cue.done"));
+        recordWorkout(true);
         clearRunning();
         if (g_run.plan.mode == Mode::Rest) { g_run.kind = Running::NONE; openSetup(defaultPlan(Mode::Rest), -1); }
         else setScreen(DONE);
@@ -1093,12 +1370,26 @@ static void setScreen(Screen s) {
     if (s == PRESETS) g_presets = loadPresets();
     if (s == LIFT_SETUP) {
         g_profiles = listProfiles();
-        if (g_run.kind == Running::STRENGTH) g_liftProfile = g_run.session.profile;
-        else addEdit(E_PROFILE, kProfileBox, g_liftProfile, 24);
-        g_recent = recentLifts(trimmed(g_liftProfile), 8);
+        g_recent = recentLifts(g_run.kind == Running::STRENGTH ? g_run.session.profile : g_set.profile, 8);
         g_liftName.clear();
         addEdit(E_LIFT, kLiftBox, g_liftName, 40);
     }
+    if (s == HISTORY) {
+        g_hist = loadHistory(g_set.profile);
+        std::reverse(g_hist.begin(), g_hist.end());
+        g_exercises = recentLifts(g_set.profile, 40);
+        g_exercise = 0;
+    }
+    if (s == PROFILES) {
+        g_profiles = listProfiles();
+        g_renameIdx = -1;
+        g_newProfile.clear();
+        addEdit(E_PROFILE, kProfileBox, L"", 24);
+    }
+}
+static void pickProfile(const wstring& p) {
+    g_set.profile = p;
+    saveSettings(g_set);
 }
 static void openSetup(const Plan& p, int presetIdx) {
     g_plan = p;
@@ -1118,15 +1409,14 @@ static void savePreset() {
     g_note = savePresets(g_presets) ? tr(L"setup.saved") : tr(L"setup.saveerr");
 }
 static void startLift() {
-    wstring prof = trimmed(g_liftProfile), name = trimmed(g_liftName);
-    if (!validProfile(prof)) { g_note = tr(L"lift.badprofile"); return; }
+    wstring name = trimmed(g_liftName);
     if (name.empty()) { g_note = tr(L"lift.needexercise"); return; }
     if (g_run.kind != Running::STRENGTH) {
-        if (!addProfile(prof)) { g_note = tr(L"lift.saveerr"); return; }
         g_run = Running();
         g_run.kind = Running::STRENGTH;
-        g_run.session.profile = prof;
+        g_run.session.profile = g_set.profile;
         g_run.session.startWall = wallMs();
+        g_saved = true;
     }
     g_run.session.lifts.push_back({ name, g_liftSets, g_liftRest });
     g_run.session.resting = false;
@@ -1134,22 +1424,15 @@ static void startLift() {
     saveRun();
     setScreen(LIFT);
 }
-// Saves the current lift's sets (when it's done, or the session ends part way).
-static void saveCurLift() {
-    Session& se = g_run.session;
-    std::vector<SetLog> sets;
-    for (auto& s : se.log) if (s.lift == se.curLift()) sets.push_back(s);
-    if (!sets.empty()) g_liftSaved = saveLift(se.profile, se.startWall, se.lifts.back(), sets) && g_liftSaved;
-}
 static void setDone() {
     Session& se = g_run.session;
     se.log.push_back({ se.curLift(), se.reps, se.kg });
-    if (se.liftDone()) { saveCurLift(); se.resting = false; }
+    if (se.liftDone()) { recordSession(); se.resting = false; }
     else if (se.lifts.back().rest > 0) startRest(se.lifts.back().rest);
     saveRun();
 }
 static void endSession() {
-    if (!g_run.session.liftDone()) saveCurLift();
+    recordSession();
     g_run.session.resting = false;
     clearRunning();
     setScreen(LIFT_SUMMARY);
@@ -1167,10 +1450,28 @@ static void applyLanguage() {
 static void onButton(int id) {
     long long now = nowMs();
     Timer& t = g_run.timer;
+    if (id >= B_HROW) { if (id - B_HROW < (int)g_hist.size()) { g_entry = id - B_HROW; setScreen(ENTRY); } return; }
     if (id >= B_PSTART) { if (id - B_PSTART < (int)g_presets.size()) startWorkout(g_presets[id - B_PSTART]); return; }
     if (id >= B_PROW) { if (id - B_PROW < (int)g_presets.size()) openSetup(g_presets[id - B_PROW], id - B_PROW); return; }
+    if (id >= B_PDEL) { g_delIdx = id - B_PDEL; g_dialog = D_DEL_PROFILE; dropEdits(); return; }
+    if (id >= B_PREN) {
+        if (id - B_PREN >= (int)g_profiles.size()) return;
+        g_renameIdx = id - B_PREN;
+        g_renameText = g_profiles[g_renameIdx];
+        dropEdit(E_RENAME);
+        g_note.clear();
+        addEdit(E_RENAME, profileNameBox(g_renameIdx), g_renameText, 24);
+        return;
+    }
+    if (id >= B_EX) { g_exercise = id - B_EX; return; }
     if (id >= B_RECENT) { if (id - B_RECENT < (int)g_recent.size()) setEditText(E_LIFT, g_recent[id - B_RECENT]); return; }
-    if (id >= B_PROF) { if (id - B_PROF < (int)g_profiles.size()) setEditText(E_PROFILE, g_profiles[id - B_PROF]); return; }
+    if (id >= B_PROF) {  // who's training: from home, or Strength's setup
+        if (id - B_PROF >= (int)g_profiles.size()) return;
+        pickProfile(g_profiles[id - B_PROF]);
+        g_dialog = D_NONE;
+        g_recent = recentLifts(g_set.profile, 8);
+        return;
+    }
     if (id >= B_SKIND && id < B_PROF) {
         int k = (id - B_SKIND) % 20, op = (id - B_SKIND) / 20;
         auto& steps = g_plan.custom;
@@ -1237,7 +1538,52 @@ static void onButton(int id) {
     Session& se = g_run.session;
     switch (id) {
     case B_EXIT: g_dialog = D_EXIT; dropEdits(); return;
-    case B_NO: g_dialog = D_NONE; return;
+    case B_NO:
+        g_dialog = D_NONE;
+        if (g_screen == PROFILES) setScreen(PROFILES);  // the dialog took the text boxes away
+        return;
+    case B_HISTORY: setScreen(HISTORY); return;
+    case B_PROGRESS: setScreen(PROGRESS); return;
+    case B_PROFILE: g_profiles = listProfiles(); g_dialog = D_PROFILE; return;
+    case B_PROFILES: g_profilesFrom = g_screen == SETTINGS ? SETTINGS : HOME; setScreen(PROFILES); return;
+    case B_ADD_PROF: {
+        wstring n = trimmed(g_newProfile);
+        if (!validProfile(n)) g_note = tr(L"lift.badprofile");
+        else if (hasProfile(n)) g_note = tr(L"profiles.taken");
+        else if (!addProfile(n)) g_note = tr(L"history.saveerr");
+        else {
+            g_profiles = listProfiles();
+            setEditText(E_PROFILE, L"");
+            g_note = tr(L"profiles.added", { n });
+        }
+        return;
+    }
+    case B_REN_SAVE: {
+        if (g_renameIdx < 0 || g_renameIdx >= (int)g_profiles.size()) return;
+        wstring from = g_profiles[g_renameIdx], to = trimmed(g_renameText);
+        if (!validProfile(to)) g_note = tr(L"lift.badprofile");
+        else if (isGuest(to) || (hasProfile(to) && _wcsicmp(from.c_str(), to.c_str()))) g_note = tr(L"profiles.taken");
+        else if (from != to && !renameProfile(from, to)) g_note = tr(L"history.saveerr");
+        else {
+            if (g_set.profile == from) pickProfile(to);
+            setScreen(PROFILES);
+        }
+        return;
+    }
+    case B_REN_CANCEL: g_renameIdx = -1; dropEdit(E_RENAME); g_note.clear(); return;
+    case B_DEL_PROF_YES:
+        if (g_delIdx >= 0 && g_delIdx < (int)g_profiles.size()) {
+            wstring p = g_profiles[g_delIdx];
+            if (!deleteProfile(p)) { setScreen(PROFILES); g_note = tr(L"history.saveerr"); return; }
+            if (g_set.profile == p) pickProfile(kGuest);
+        }
+        setScreen(PROFILES);
+        return;
+    case B_DEL_ENTRY: g_dialog = D_DEL_ENTRY; return;
+    case B_DEL_ENTRY_YES:
+        if (g_entry >= 0 && g_entry < (int)g_hist.size() && !deleteEntry(g_set.profile, g_hist[g_entry].when)) { g_dialog = D_NONE; return; }
+        setScreen(HISTORY);
+        return;
     case B_UPD_YES: updateInstall(); return;
     case B_UPD_NO: g_updateIgnored = true; return;
     case B_UPD_CHECK: g_updateIgnored = false; updateCheck(g_exeDir, false); return;
@@ -1247,6 +1593,8 @@ static void onButton(int id) {
     case B_BACK:
         if (g_screen == SETUP && g_presetIdx >= 0) setScreen(PRESETS);
         else if (g_screen == LIFT_SETUP && g_run.kind == Running::STRENGTH) setScreen(LIFT);
+        else if (g_screen == ENTRY || g_screen == PROGRESS) setScreen(HISTORY);
+        else if (g_screen == PROFILES) setScreen(g_profilesFrom);
         else setScreen(HOME);
         return;
     case B_HOME: g_run.kind = Running::NONE; setScreen(HOME); return;
@@ -1265,8 +1613,12 @@ static void onButton(int id) {
     case B_PAUSE: t.pause(now); saveRun(); return;
     case B_RESUME: t.resume(now); stepChanged(); saveRun(); return;
     case B_SKIP: t.skip(now); advanced(); return;
-    case B_RESTART: startWorkout(g_run.plan); return;
+    case B_RESTART:
+        if (!t.done()) recordWorkout(false);  // restarted part way: what was done still counts
+        startWorkout(g_run.plan);
+        return;
     case B_END:
+        recordWorkout(false);
         g_run.kind = Running::NONE;
         clearRunning();
         if (g_run.plan.mode == Mode::Rest) openSetup(defaultPlan(Mode::Rest), -1); else setScreen(HOME);
@@ -1290,7 +1642,8 @@ static void onButton(int id) {
 static void onEditChange(int id, const wstring& s) {
     if (id == E_PLAN && s != planName(g_plan)) { g_plan.name = s; g_plan.key.clear(); }
     else if (id == E_STEP && g_selStep >= 0 && g_selStep < (int)g_plan.custom.size()) g_plan.custom[g_selStep].name = s;
-    else if (id == E_PROFILE) { g_liftProfile = s; g_recent = recentLifts(trimmed(s), 8); }
+    else if (id == E_PROFILE) g_newProfile = s;
+    else if (id == E_RENAME) g_renameText = s;
     else if (id == E_LIFT) g_liftName = s;
 }
 
@@ -1356,7 +1709,7 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (x >= h.r.left && x <= h.r.right && y >= h.r.top && y <= h.r.bottom) id = h.id;
         if (msg == WM_POINTERDOWN) {
             g_pressed = id;
-            g_dragging = g_screen == PRESETS && g_dialog == D_NONE;
+            g_dragging = (g_screen == PRESETS || g_screen == HISTORY) && g_dialog == D_NONE;
             g_dragY = y;
             g_dragScroll = g_scroll;
             if (!g_edits.empty()) SetFocus(hwnd);  // a tap outside the text boxes ends typing
@@ -1386,13 +1739,50 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
 }
 
 // ---- --shot: draw a screen to a PNG, for checking layouts in each language without the tablet
+// Seven weeks of Jack's workouts, for the history shots. Written to the --data folder; the same each time.
+static void seedHistory() {
+    addProfile(L"Jack");
+    addProfile(L"Mei");
+    g_set.profile = L"Jack";
+    const long long day = 86400000, now = wallMs();
+    for (int i = 0; i < 8; i++) {  // strength every 6 days, the bench going up
+        Entry e;
+        e.when = now - (1 + (7 - i) * 6) * day - 3 * 3600000;
+        e.secs = 2700 + i * 60;
+        e.strength = true;
+        e.lifts = { { tr(L"shot.bench"), 3, 120 }, { tr(L"shot.squat"), 3, 150 } };
+        static const double bench[8] = { 50, 52.5, 52.5, 55, 57.5, 57.5, 60, 62.5 };
+        for (int s = 0; s < 3; s++) e.log.push_back({ 0, 8, bench[i] });
+        for (int s = 0; s < 3; s++) e.log.push_back({ 1, 5, 80 + 2.5 * i });
+        saveEntry(L"Jack", e);
+    }
+    for (int i = 0; i < 6; i++) {  // Tabata between them
+        Entry e;
+        e.when = now - (3 + i * 6) * day - 10 * 3600000;
+        e.plan = builtinPresets()[0];
+        e.secs = totalSecs(expand(e.plan));
+        e.rounds = 8;
+        saveEntry(L"Jack", e);
+    }
+    Entry a;  // this morning's AMRAP, ended early
+    a.when = now - 9 * 3600000;
+    a.plan = builtinPresets()[2];
+    a.secs = 14 * 60 + 25;
+    a.rounds = 6;
+    a.finished = false;
+    saveEntry(L"Jack", a);
+}
 static int shot(const wstring& name, const wchar_t* file) {
     g_shot = true;
     g_fakeNow = 1000000;
-    g_fakeWall = 13410000000000LL;
+    SYSTEMTIME lt = { 2026, 11, 0, 29, 18, 25 }, ut;  // as the clock shows, in this PC's time zone
+    FILETIME ft;
+    TzSpecificLocalTimeToSystemTime(nullptr, &lt, &ut);
+    SystemTimeToFileTime(&ut, &ft);
+    g_fakeWall = (long long)(((unsigned long long)ft.dwHighDateTime << 32 | ft.dwLowDateTime) / 10000);
     auto at = [](double secs) { g_fakeNow = 1000000 + (long long)(secs * 1000); timerTick(); };
     auto lifting = [](int sets) {
-        g_liftProfile = L"Jack";
+        g_set.profile = L"Jack";
         g_liftName = tr(L"shot.bench");
         g_liftSets = 4;
         startLift();
@@ -1418,7 +1808,7 @@ static int shot(const wstring& name, const wchar_t* file) {
     else if (name == L"done") { startWorkout(defaultPlan(Mode::Tabata)); at(10 + 240 + 1); }
     else if (name == L"presets") setScreen(PRESETS);
     else if (name == L"settings") { g_installed = true; setScreen(SETTINGS); }  // as installed, with Check for updates
-    else if (name == L"lift-setup") { addProfile(L"Jack"); addProfile(L"Mei"); g_liftProfile = L"Jack"; setScreen(LIFT_SETUP); g_liftName = tr(L"shot.bench"); }
+    else if (name == L"lift-setup") { seedHistory(); setScreen(LIFT_SETUP); g_liftName = tr(L"shot.bench"); }
     else if (name == L"lift") lifting(1);
     else if (name == L"lift-rest") { lifting(1); setDone(); at(22); }
     else if (name == L"lift-done") lifting(4);
@@ -1430,6 +1820,16 @@ static int shot(const wstring& name, const wchar_t* file) {
         for (int i = 0; i < 3; i++) { setDone(); g_run.timer.skip(nowMs()); advanced(); }
         endSession();
     } else if (name == L"exit") { setScreen(HOME); g_dialog = D_EXIT; }
+    else if (name == L"picker") { seedHistory(); setScreen(HOME); g_profiles = listProfiles(); g_dialog = D_PROFILE; }
+    else if (name == L"history") { seedHistory(); setScreen(HISTORY); }
+    else if (name == L"entry" || name == L"entry-strength") {
+        seedHistory();
+        setScreen(HISTORY);
+        g_entry = 0;  // the AMRAP; else the newest strength session
+        while (name == L"entry-strength" && g_entry + 1 < (int)g_hist.size() && !g_hist[g_entry].strength) g_entry++;
+        setScreen(ENTRY);
+    } else if (name == L"progress") { seedHistory(); setScreen(HISTORY); setScreen(PROGRESS); }
+    else if (name == L"profiles") { seedHistory(); setScreen(PROFILES); }
     else return 2;
     UINT w = 1366, h = 768;
     ComPtr<IWICImagingFactory> wic;
@@ -1486,6 +1886,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     g_langs = langList(g_langDir);
     g_set = loadSettings();
     g_set.digit = std::clamp(g_set.digit, 0, 5);
+    if (!hasProfile(g_set.profile)) g_set.profile = kGuest;  // deleted by hand, or a hand-edited settings file
+    for (auto& p : listProfiles()) if (!_wcsicmp(p.c_str(), g_set.profile.c_str())) g_set.profile = p;  // as the file is named
     if (!forceLang.empty()) g_set.lang = forceLang;
     applyLanguage();
     if (shotArg) return shot(argv[shotArg + 1], argv[shotArg + 2]);
@@ -1521,7 +1923,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     if (loadRunning(g_run, nowMs(), wallMs())) {
         if (g_run.kind == Running::WORKOUT) {
             stepChanged();
-            if (g_run.timer.done()) { clearRunning(); setScreen(g_run.plan.mode == Mode::Rest ? HOME : DONE); }
+            if (g_run.timer.done()) { recordWorkout(true); clearRunning(); setScreen(g_run.plan.mode == Mode::Rest ? HOME : DONE); }
             else setScreen(RUN);
         } else {
             if (g_run.session.resting && g_run.timer.done()) g_run.session.resting = false;

@@ -163,18 +163,87 @@ int main() {
         clearRunning();
         CHECK(!loadRunning(q, 0, 0));
     }
-    {   // strength log
+    {   // profiles
         CHECK(validProfile(L"Jack") && validProfile(L"å°æ˜Ž") && !validProfile(L"") && !validProfile(L"a/b") && !validProfile(L"con"));
         CHECK(!validProfile(L"Com1.txt") && !validProfile(L"dot.") && !validProfile(L"1234567890123456789012345"));
-        CHECK(csvField(L"a,b") == L"\"a,b\"" && csvField(L"say \"hi\"") == L"\"say \"\"hi\"\"\"" && csvField(L"plain") == L"plain");
+        CHECK(listProfiles().size() == 1 && listProfiles()[0] == kGuest && hasProfile(L"guest"));
+        CHECK(addProfile(L"Mei") && addProfile(L"jack") && addProfile(L"Jack") && hasProfile(L"JACK"));  // the same one, any case
+        CHECK(listProfiles() == std::vector<wstring>({ kGuest, L"jack", L"Mei" }));
+        CHECK(renameProfile(L"jack", L"Jack") && !renameProfile(L"Jack", L"mei") && !renameProfile(L"Guest", L"Bob") && !renameProfile(L"Jack", L"Guest"));
+        CHECK(!deleteProfile(kGuest) && deleteProfile(L"Mei") && listProfiles() == std::vector<wstring>({ kGuest, L"Jack" }));
+    }
+    {   // rounds done when a workout ends part way
+        auto t = expand(defaultPlan(Mode::Tabata));  // warm-up, then work/rest per round
+        CHECK(roundsDone(t, 0) == 0 && roundsDone(t, 2) == 1 && roundsDone(t, 3) == 1 && roundsDone(t, (int)t.size()) == 8);
+        Plan p = defaultPlan(Mode::Custom);  // two work steps a round: a round counts after the second
+        p.warmup = 0;
+        p.custom = { { Kind::Work, 30 }, { Kind::Work, 30 }, { Kind::Rest, 15 } };
+        auto c = expand(p);
+        CHECK(roundsDone(c, 1) == 0 && roundsDone(c, 2) == 1 && roundsDone(c, (int)c.size()) == 3);
+    }
+    {   // history: entries round trip, replace by start time, delete
+        Entry a;
+        a.when = 13410000000000LL;
+        a.secs = 290;
+        a.plan = defaultPlan(Mode::Tabata);
+        a.plan.key = L"preset.tabata";
+        a.rounds = 8;
+        Entry b;
+        b.when = a.when + 3600000;
+        b.strength = true;
+        b.lifts = { { L"Bench | flat", 2, 90 }, { L"Squat", 1, 120 } };
+        b.log = { { 0, 8, 60 }, { 0, 6, 62.5 } };
+        Entry c;
+        c.when = a.when + 60000;
+        c.finished = false;
+        c.plan = defaultPlan(Mode::Stopwatch);
+        c.laps = { 62000, 131000 };
+        CHECK(saveEntry(L"Jack", b) && saveEntry(L"Jack", a) && saveEntry(L"Jack", c));
+        b.log.push_back({ 1, 5, 100 });  // the session went on: same entry, more sets
+        CHECK(saveEntry(L"Jack", b));
+        auto h = loadHistory(L"Jack");
+        CHECK(h.size() == 3 && h[0].when == a.when && h[1].when == c.when && h[2].when == b.when);  // oldest first
+        CHECK(h[0].plan.mode == Mode::Tabata && h[0].plan.key == L"preset.tabata" && h[0].rounds == 8 && h[0].secs == 290 && h[0].finished);
+        CHECK(!h[1].finished && h[1].laps.size() == 2 && h[1].laps[1] == 131000);
+        CHECK(h[2].strength && h[2].lifts.size() == 2 && h[2].lifts[0].name == L"Bench | flat" && h[2].log.size() == 3 && h[2].log[1].kg == 62.5);
+        CHECK(recentLifts(L"Jack", 8) == std::vector<wstring>({ L"Squat", L"Bench | flat" }));
+        bool kg;
+        auto pr = progress(h, L"Bench | flat", &kg);
+        CHECK(kg && pr.size() == 1 && pr[0].v == 62.5);
+        Entry d = b;
+        d.when += 86400000;
+        d.lifts = { { L"Pull-up", 2, 90 } };
+        d.log = { { 0, 8, 0 }, { 0, 6, 0 } };
+        CHECK(saveEntry(L"Jack", d));
+        pr = progress(loadHistory(L"Jack"), L"Pull-up", &kg);
+        CHECK(!kg && pr.size() == 1 && pr[0].v == 14);  // no weight: total reps
+        CHECK(deleteEntry(L"Jack", c.when) && loadHistory(L"Jack").size() == 3);
+        CHECK(renameProfile(L"Jack", L"Jacky") && loadHistory(L"Jacky").size() == 3 && loadHistory(L"Jack").empty());
+        // weeks: the same day is the same week, 7 days earlier is the week before
+        long long now = 13410000000000LL;
+        Entry w1, w2, w3;
+        w1.when = now; w1.secs = 600;
+        w2.when = now - 60000 * (localDay(now) == localDay(now - 60000)); w2.secs = 300;
+        w3.when = now - 7 * 86400000LL; w3.secs = 60;
+        auto wk = weekTotals({ w1, w2, w3 }, now, 3);
+        CHECK(wk.size() == 3 && wk[2].workouts == 2 && wk[2].secs == 900 && wk[1].workouts == 1 && wk[0].workouts == 0 && wk[2].day0 % 7 == 0);
+    }
+    {   // version 1's strength logs are copied into History once
         auto f = csvFields(L"2026-11-29,07:00,\"Press, \"\"close\"\"\",1,8,60,90");
         CHECK(f.size() == 7 && f[2] == L"Press, \"close\"" && f[3] == L"1");
-        CHECK(saveLift(L"Jack", 13410000000000LL, { L"Bench, flat", 2, 60 }, { { 0, 8, 60 }, { 0, 0, 0 } }));
-        CHECK(saveLift(L"Jack", 13410000000000LL, { L"Squat", 1, 90 }, { { 1, 5, 100 } }));
-        CHECK(saveLift(L"Jack", 13410000000000LL, { L"Bench, flat", 1, 60 }, { { 2, 8, 62.5 } }));
-        auto r = recentLifts(L"Jack", 8);
-        CHECK(r.size() == 2 && r[0] == L"Bench, flat" && r[1] == L"Squat");
-        CHECK(listProfiles().size() == 1 && listProfiles()[0] == L"Jack");
+        fs::path old = dir / L"Data1";
+        fs::create_directories(old / L"Strength");
+        write(old / L"Strength" / L"Mei.csv", L"date,time,exercise,set,reps,weight_kg,rest_s\n2026-11-29,07:00,\"Bench, flat\",1,8,60,90\n"
+                                              L"2026-11-29,07:00,\"Bench, flat\",2,,60,90\n2026-11-29,07:00,Squat,1,5,100,120\n"
+                                              L"2026-11-30,18:05,Squat,1,5,102.5,120\n");
+        storeInit(old.wstring());
+        auto h = loadHistory(L"Mei");
+        CHECK(h.size() == 2 && h[0].strength && h[0].lifts.size() == 2 && h[0].lifts[0].name == L"Bench, flat" && h[0].lifts[0].sets == 2);
+        CHECK(h[0].log.size() == 3 && h[0].log[1].reps == 0 && h[0].log[2].kg == 100 && h[0].lifts[1].rest == 120 && h[1].log[0].kg == 102.5);
+        CHECK(localDay(h[1].when) - localDay(h[0].when) == 1);
+        CHECK(!fs::exists(old / L"Strength") && fs::exists(old / L"Strength.imported" / L"Mei.csv"));
+        storeInit(old.wstring());
+        CHECK(loadHistory(L"Mei").size() == 2);
     }
     {   // auto-update: versions, and GitHub's releases/latest reply (pretty-printed, as the API sends it)
         CHECK(versionNumber("v1.2.3") == 1002003 && versionNumber("1.10.0") > versionNumber("1.9.9"));
