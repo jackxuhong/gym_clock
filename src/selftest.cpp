@@ -173,6 +173,15 @@ int main() {
         CHECK(listProfiles() == std::vector<wstring>({ kGuest, L"jack", L"Mei" }));
         CHECK(renameProfile(L"jack", L"Jack") && !renameProfile(L"Jack", L"mei") && !renameProfile(L"Guest", L"Bob") && !renameProfile(L"Jack", L"Guest"));
         CHECK(!deleteProfile(kGuest) && deleteProfile(L"Mei") && listProfiles() == std::vector<wstring>({ kGuest, L"Jack" }));
+        // names per language: saved and read back, and the fallback goes in the languages' order
+        CHECK(loadProfileNames().empty());
+        std::map<wstring, Names> m = { { L"Jack", { { L"en", L"Jack" }, { L"zh-Hans", L"杰克" } } }, { L"梅", { { L"zh-Hans", L"梅" } } } };
+        CHECK(saveProfileNames(m) && loadProfileNames() == m);
+        const std::vector<wstring> order = { L"en", L"zh-Hans" };
+        CHECK(nameIn(m[L"Jack"], L"zh-Hans", order) == L"杰克" && nameIn(m[L"Jack"], L"fr", order) == L"Jack");
+        CHECK(nameIn(m[L"梅"], L"en", order) == L"梅" && nameIn({}, L"en", order).empty());
+        CHECK(nameIn({ { L"en", L"" }, { L"zh-Hans", L"Z" } }, L"en", order) == L"Z");  // an empty name doesn't count
+        CHECK(nameIn({ { L"en", L"E" }, { L"zh-Hans", L"Z" } }, L"fr", { L"zh-Hans", L"en" }) == L"Z");
     }
     {   // rounds done when a workout ends part way
         auto t = expand(defaultPlan(Mode::Tabata));  // warm-up, then work/rest per round
