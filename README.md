@@ -1,5 +1,7 @@
 # GymClock (健身计时器)
 
+<img src="docs/icon/icon.png" alt="GymClock's icon: a dial, two-thirds work red and one-third rest green, with one hand" width="96" align="right">
+
 A workout clock and interval timer, readable from across a home gym. It was built for an old Windows 8.1 tablet
 (Samsung ATIV Smart PC 500T, Atom Z2760, 32-bit), but it runs on any Windows 8.1, 10 or 11 PC, 32-bit or 64-bit.
 It's one small full-screen exe that only uses what comes with Windows: Direct2D for drawing, SAPI for the voice,
@@ -71,6 +73,8 @@ ended in its first 30 seconds.
 - `src/selftest.cpp`: checks, including a 60-minute countdown that must end exactly on time
 - `lang/en.txt`, `lang/zh-Hans.txt`: every visible string. Edit them without rebuilding. To add a language, copy
   `en.txt` to `lang\<code>.txt` and translate it. It then shows up in Settings, with no code change.
+- `src/gymclock.ico`: the app's icon, the work/rest dial, drawn by `docs\icon\make-icon.ps1` at each size from 16 to
+  256 px. Change the drawing there and run it again; it also writes `docs\icon\icon.png` for this page.
 - `build.cmd`: builds `build\gymclock.exe` with VS 2022 Build Tools, runs the self-checks, and copies `lang\` there.
   The first time, it also downloads Noto Sans SC (SIL OFL) into `build\fonts\`.
 - `console-setup.cmd`: makes the app start at sign-in and open straight to the desktop. The installer offers it.
