@@ -126,7 +126,7 @@ starts without it, or GitHub can't be reached, nothing is shown. Only an install
 one run from `build\` doesn't.
 
 **By hand:** unzip the newer zip and run its `install.cmd`. If the app is open, the installer asks you to tap **Exit**
-first. It replaces the program and keeps `Data` (settings, presets, strength logs). Answer **N** to the console-mode
+first. It replaces the program and keeps `Data` (settings, presets, profiles and history). Answer **N** to the console-mode
 question if console mode is already set up. **Y** sets it up again and is harmless.
 
 An upgrade replaces `lang\`. If you've edited a translation on the tablet, copy it somewhere first, or better, commit it
@@ -135,7 +135,7 @@ to the repo.
 ### Uninstalling
 
 Use Start menu → GymClock → **Uninstall GymClock**. This removes the program, its shortcuts and console mode. Settings,
-presets and strength logs stay in `Data` in the install folder. Delete that folder to remove them too. Automatic sign-in
+presets, profiles and history stay in `Data` in the install folder. Delete that folder to remove them too. Automatic sign-in
 stays as you set it in `netplwiz`.
 
 ## Where things are on the tablet
@@ -144,7 +144,8 @@ stays as you set it in `netplwiz`.
 |---|---|
 | Program, strings and font | `%LOCALAPPDATA%\Programs\GymClock` (`gymclock.exe`, `lang\`, `fonts\`) |
 | Settings, presets, workout in progress | `Data\settings.txt`, `Data\presets.txt`, `Data\running.txt` in that folder |
-| Strength logs | `Data\Strength\<profile>.csv` in that folder |
+| Profiles and their history | `Data\History\<profile>.txt` in that folder, one per person; Guest's is `Guest.txt` |
+| Version 1's strength logs | `Data\Strength.imported\<profile>.csv`, kept after version 2 copied them into History |
 | Shortcuts | Desktop, and Start menu → GymClock |
 | Console mode | Startup folder shortcut `GymClock.lnk`; `HKCU\...\Explorer\StartPage\OpenAtLogon = 0`; `HKCU\...\Explorer\Serialize\StartupDelayInMSec = 0` |
 

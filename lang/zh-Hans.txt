@@ -21,6 +21,34 @@ btn.start = 开始
 
 home.presets = 预设
 home.settings = 设置
+home.history = 训练记录
+
+profile.guest = 访客
+profile.pick = 谁在训练？
+set.profiles = 成员
+profiles.new = 新成员
+profiles.add = 添加
+profiles.added = 已添加 {0}
+profiles.rename = 改名
+profiles.save = 保存
+profiles.taken = 这个名字已经有人用了
+profiles.builtin = 内置
+
+history.title = {0} 的训练记录
+history.none = 还没有训练记录。每次训练完成或结束后会保存在这里。
+history.week = 本周
+history.workouts = {0} 次训练
+history.minutes = {0} 分钟
+history.weeks = 每周分钟数
+history.ended = 提前结束
+history.progress = 进步
+history.saved = 已保存到 {0} 的训练记录
+history.saveerr = 无法保存训练记录。请确认 Data 文件夹没有被其他程序占用。
+history.datefmt = M月d日 ddd
+history.weekfmt = M月d日
+progress.kg = 最重一组（公斤）
+progress.reps = 总次数
+progress.none = 还没有力量训练记录。记录几组后，这里会显示每个动作的进步。
 
 mode.stopwatch = 秒表
 mode.countdown = 倒计时
@@ -112,8 +140,6 @@ lift.addrest = +30 秒
 lift.complete = {0} 完成
 lift.next = 下一个动作
 lift.finish = 结束训练
-lift.saved = 已保存到 {0} 的记录
-lift.saveerr = 无法保存记录。请确认 Data 文件夹没有被其他程序占用。
 lift.summary = {0} 的训练
 
 set.language = 语言
@@ -162,6 +188,9 @@ dlg.delete = 删除“{0}”？
 dlg.deletebody = 预设将被永久删除。
 dlg.endsession = 结束本次训练？
 dlg.endsessionbody = 已完成的组会被保存。
+dlg.delentry = 删除这次训练？
+dlg.delentrybody = 将从训练记录中永久删除。
+dlg.delprofilebody = 其训练记录也会一起删除。
 
 shot.bench = 卧推
 shot.squat = 深蹲
