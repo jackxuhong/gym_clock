@@ -52,7 +52,8 @@ Settings → Exercises adds your own, edits or deletes them, and hides built-in 
 exercises that need something your gym doesn't have.
 
 **Profiles and history:** pick who's training on the home screen (Guest is built in; add, rename and delete people in
-Settings → Profiles). Every workout is saved to that person's history, finished or ended early: the time, the rounds
+Settings → Profiles). A person can have a name in each language; the app shows the one in its language, or else the
+first one there is, in the order the languages are listed. Every workout is saved to that person's history, finished or ended early: the time, the rounds
 or laps, and for strength each set. History lists them, with this week's workouts and minutes and a chart of the last
 8 weeks. Tap one for its details, or to delete it. Progress charts an exercise session by session: its heaviest set,
 or for one without weight its total reps or longest hold. A quick Rest isn't saved, nor is a workout
@@ -84,7 +85,8 @@ tablet and run `install.cmd`. After that, the app offers each new release when i
 updates** in Settings, and installs it by itself. To publish a release, go to the **Actions** tab, pick **release**, then **Run workflow**.
 
 Data goes in `Data\` in the install folder: `settings.txt`, `presets.txt`, `running.txt` (the workout in progress), and
-`History\<profile>.txt` (a block of `key=value` lines per workout), and `exercises.txt` (your own exercises, and the
+`History\<profile>.txt` (a block of `key=value` lines per workout), `profiles.txt` (each person's name in each
+language; the history file is named after the first of them), and `exercises.txt` (your own exercises, and the
 built-in ones hidden). History stores each exercise's id; history from before exercises had ids is matched to them by
 name, in any language, when the app starts, and names it doesn't know become exercises of your own. Version 1's strength logs,
 `Strength\<profile>.csv`, are copied into History the first time version 2 starts, and the folder is kept as

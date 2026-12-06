@@ -291,6 +291,32 @@ bool deleteProfile(const wstring& n) {
     if (isGuest(n)) return false;
     return DeleteFileW(histPath(n).c_str()) || GetLastError() == ERROR_FILE_NOT_FOUND;
 }
+// profiles.txt: a block per profile, "profile=<id>" then "name.<language code>=<name>" lines
+std::map<wstring, Names> loadProfileNames() {
+    std::map<wstring, Names> m;
+    wstring id;
+    for (auto& [k, v] : readPairs(at(L"profiles.txt"))) {
+        if (k.empty()) id.clear();
+        else if (k == L"profile") { id = v; m[id]; }
+        else if (!id.empty() && k.compare(0, 5, L"name.") == 0 && !v.empty()) m[id][k.substr(5)] = v;
+    }
+    return m;
+}
+bool saveProfileNames(const std::map<wstring, Names>& m) {
+    wstring s;
+    for (auto& [id, names] : m) {
+        s += kv(L"profile", id);
+        for (auto& [code, n] : names) if (!n.empty()) s += L"name." + code + L"=" + n + L"\n";
+        s += L"\n";
+    }
+    return writeText(at(L"profiles.txt"), s);
+}
+wstring nameIn(const Names& n, const wstring& lang, const std::vector<wstring>& order) {
+    auto has = [&](const wstring& c) { auto it = n.find(c); return it != n.end() && !it->second.empty(); };
+    if (has(lang)) return n.at(lang);
+    for (auto& c : order) if (has(c)) return n.at(c);
+    return L"";
+}
 
 // ---- history: History\<profile>.txt, a block of key=value lines per workout, oldest first
 static wstring entryText(const Entry& e) {

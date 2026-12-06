@@ -122,7 +122,8 @@ static std::vector<Entry> g_hist;  // the profile's history, newest first
 static int g_entry;           // the one being looked at
 static std::vector<wstring> g_exercises;  // with progress to show
 static int g_exercise;
-static wstring g_newProfile, g_renameText;
+static std::vector<wstring> g_newNames, g_renameNames;  // typed, one per g_langs
+static std::map<wstring, Names> g_profNames;              // profile id -> its name in each language
 static int g_renameIdx = -1, g_delIdx = -1;  // into g_profiles
 static Screen g_profilesFrom = SETTINGS;    // where Back goes from Profiles
 static bool g_updateIgnored;  // Ignore hides the update offer until the next start, or Check for updates
@@ -362,7 +363,20 @@ static wstring modeHint(int m) { return tr((L"hint." + wstring(kModeKey[m] + 5))
 static wstring planName(const Plan& p) { return p.key.empty() ? p.name : tr(p.key.c_str()); }
 static wstring kindName(Kind k) { return tr(k == Kind::Warmup ? L"phase.warmup" : k == Kind::Rest ? L"phase.rest" : L"phase.work"); }
 static wstring stepName(const Step& s) { return s.name.empty() ? kindName(s.kind) : s.name; }
-static wstring profileName(const wstring& p) { return isGuest(p) ? tr(L"profile.guest") : p; }
+static Names namesOf(const wstring& p) {
+    auto it = g_profNames.find(p);
+    if (it != g_profNames.end()) return it->second;
+    Names n;  // from before names per language: its id in every one
+    for (auto& l : g_langs) n[l.code] = p;
+    return n;
+}
+static wstring profileName(const wstring& p) {
+    if (isGuest(p)) return tr(L"profile.guest");
+    std::vector<wstring> order;
+    for (auto& l : g_langs) order.push_back(l.code);
+    wstring n = nameIn(namesOf(p), langCode(), order);
+    return n.empty() ? p : n;
+}
 static wstring workoutName(const Plan& p) { return planName(p).empty() ? tr(kModeKey[(int)p.mode]) : planName(p); }
 static wstring entryName(const Entry& e) { return e.strength ? tr(kModeKey[kModes]) : workoutName(e.plan); }
 static const Exercise* findEx(const wstring& id) { for (auto& e : g_exList) if (e.id == id) return &e; return nullptr; }
@@ -523,7 +537,7 @@ static void speechTick() {
 }
 
 // ---- text boxes (Win32 EDIT controls over the drawing; the touch keyboard opens when one gets focus)
-enum { E_PLAN = 1, E_STEP, E_PROFILE, E_EXNAME, E_RENAME };
+enum { E_PLAN = 1, E_STEP, E_EXNAME, E_PROFILE = 10, E_RENAME = 20 };  // E_PROFILE, E_RENAME: + language, up to 10
 enum { T_TICK = 1, T_REFOCUS };  // timers
 struct Edit { HWND h; int id; D2D1_RECT_F r; };
 static std::vector<Edit> g_edits;
@@ -535,7 +549,15 @@ static D2D1_RECT_F stepRow(int i) { return rc(kSteps.left + 16, kSteps.top + 16 
 static D2D1_RECT_F stepNameBox(int i) { D2D1_RECT_F r = stepRow(i); return rc(r.left + 132, r.top, r.left + 352, r.bottom); }
 static const D2D1_RECT_F kProfileList = { 27, TOP + 130, W - 27, H - 72 };
 static D2D1_RECT_F profileRow(int i) { float y = kProfileList.top + i * 76.f - g_offs[SC_PROFILES]; return rc(27, y, W - 27, y + 68); }
-static D2D1_RECT_F profileNameBox(int i) { D2D1_RECT_F r = profileRow(i); return rc(r.left + 16, r.top + 4, r.left + 640, r.bottom - 4); }
+static D2D1_RECT_F profileNameBoxes(int i) { D2D1_RECT_F r = profileRow(i); return rc(r.left + 16, r.top + 4, r.right - 448, r.bottom - 4); }
+static const D2D1_RECT_F kNewNames = { 41, TOP + 34, 1100, TOP + 98 };
+static const float kLangTag = 150;  // room at a name box's right for the name of its language
+// Box `i` of the boxes for a name in each language, side by side across `area`.
+static D2D1_RECT_F nameBox(D2D1_RECT_F area, size_t i) {
+    float w = (area.right - area.left - 16 * (g_langs.size() - 1)) / g_langs.size(), l = area.left + i * (w + 16);
+    return rc(l, area.top, l + w, area.bottom);
+}
+static D2D1_RECT_F nameEditBox(D2D1_RECT_F area, size_t i) { D2D1_RECT_F b = nameBox(area, i); b.right -= kLangTag; return b; }
 
 // Windows 8.1 doesn't raise the touch keyboard for desktop apps by itself, so it's started when a box gets focus. Starting
 // it can take the foreground, and the focus out of the box (it took a second tap), so it's only started when it isn't up,
@@ -594,6 +616,18 @@ static wstring trimmed(wstring s) {
     s.erase(0, s.find_first_not_of(L' '));
     s.erase(s.find_last_not_of(L' ') + 1);
     return s;
+}
+// A profile's name in each language: a box each across `area`, from text box `base` + the language's index.
+static void addNameEdits(int base, D2D1_RECT_F area, const std::vector<wstring>& names) {
+    for (size_t i = 0; i < g_langs.size(); i++) addEdit(base + (int)i, nameEditBox(area, i), names[i], 24);
+}
+static void dropNameEdits(int base) { for (size_t i = 0; i < g_langs.size(); i++) dropEdit(base + (int)i); }
+static void nameBoxes(D2D1_RECT_F area, const std::vector<wstring>& names) {
+    for (size_t i = 0; i < g_langs.size(); i++) {
+        D2D1_RECT_F b = nameBox(area, i);
+        editBox(b, names[i]);
+        text(g_langs[i].name, rc(b.right - kLangTag, b.top, b.right - 16, b.bottom), 20, MUTE, REG, 2);
+    }
 }
 
 // ---- screens
@@ -1328,15 +1362,17 @@ static void drawProfiles() {
     float x = barButton(B_BACK, tr(L"btn.back"), W - 27);
     title(tr(L"set.profiles"), x);
     label(tr(L"profiles.new"), rc(41, TOP, 660, TOP + 30));
-    editBox(kProfileBox, g_newProfile);
-    button(B_ADD_PROF, rc(680, TOP + 34, 900, TOP + 98), tr(L"profiles.add"), ST_ACCENT, !trimmed(g_newProfile).empty());
+    nameBoxes(kNewNames, g_newNames);
+    bool typed = false;
+    for (auto& s : g_newNames) typed = typed || !trimmed(s).empty();
+    button(B_ADD_PROF, rc(1116, TOP + 34, W - 41, TOP + 98), tr(L"profiles.add"), ST_ACCENT, typed);
     beginScroll(SC_PROFILES, kProfileList, g_profiles.size() * 76.f - 8);
     for (int i = 0; i < (int)g_profiles.size(); i++) {
         D2D1_RECT_F r = profileRow(i);
         fill(r, PANEL, 14);
         float br2 = r.right - 16;
         if (i == g_renameIdx) {
-            editBox(profileNameBox(i), g_renameText);
+            nameBoxes(profileNameBoxes(i), g_renameNames);
             button(B_REN_CANCEL, rc(br2 - 200, r.top + 6, br2, r.bottom - 6), tr(L"btn.cancel"), ST_NORMAL, true, 24);
             button(B_REN_SAVE, rc(br2 - 416, r.top + 6, br2 - 216, r.bottom - 6), tr(L"profiles.save"), ST_ACCENT, true, 24);
             continue;
@@ -1609,13 +1645,34 @@ static void setScreen(Screen s) {
     if (s == PROFILES) {
         g_profiles = listProfiles();
         g_renameIdx = -1;
-        g_newProfile.clear();
-        addEdit(E_PROFILE, kProfileBox, L"", 24);
+        g_newNames.assign(g_langs.size(), L"");
+        addNameEdits(E_PROFILE, kNewNames, g_newNames);
     }
 }
 static void pickProfile(const wstring& p) {
     g_set.profile = p;
     saveSettings(g_set);
+}
+// The names typed for profile `self` ("" for a new one), one per g_langs, as Names; and its id: the name in the first
+// language that has one. The id is "" and g_note says why if they won't do: each must be a valid name, and not taken
+// by another profile in the same language, nor as an id.
+static wstring checkNames(const std::vector<wstring>& typed, const wstring& self, Names* out) {
+    wstring id;
+    out->clear();
+    for (size_t i = 0; i < g_langs.size(); i++) {
+        wstring s = trimmed(typed[i]);
+        if (s.empty()) continue;
+        if (!validProfile(s)) { g_note = tr(L"lift.badprofile"); return L""; }
+        bool taken = isGuest(s);
+        for (auto& p : g_profiles)
+            taken = taken || (p != self && !isGuest(p) && !_wcsicmp(namesOf(p)[g_langs[i].code].c_str(), s.c_str()));
+        if (taken) { g_note = tr(L"profiles.taken"); return L""; }
+        (*out)[g_langs[i].code] = s;
+        if (id.empty()) id = s;
+    }
+    if (id.empty()) g_note = tr(L"lift.badprofile");
+    else if (hasProfile(id) && _wcsicmp(id.c_str(), self.c_str())) { g_note = tr(L"profiles.taken"); return L""; }
+    return id;
 }
 static void openSetup(const Plan& p, int presetIdx) {
     g_plan = p;
@@ -1756,10 +1813,12 @@ static void onButton(int id) {
     if (id >= B_PREN) {
         if (id - B_PREN >= (int)g_profiles.size()) return;
         g_renameIdx = id - B_PREN;
-        g_renameText = g_profiles[g_renameIdx];
-        dropEdit(E_RENAME);
+        Names n = namesOf(g_profiles[g_renameIdx]);
+        g_renameNames.clear();
+        for (auto& l : g_langs) g_renameNames.push_back(n[l.code]);
+        dropNameEdits(E_RENAME);
         g_note.clear();
-        addEdit(E_RENAME, profileNameBox(g_renameIdx), g_renameText, 24);
+        addNameEdits(E_RENAME, profileNameBoxes(g_renameIdx), g_renameNames);
         return;
     }
     if (id >= B_EX) { g_exercise = id - B_EX; return; }
@@ -1867,35 +1926,39 @@ static void onButton(int id) {
     case B_PROFILE: g_profiles = listProfiles(); g_dialog = D_PROFILE; return;
     case B_PROFILES: g_profilesFrom = g_screen == SETTINGS ? SETTINGS : HOME; setScreen(PROFILES); return;
     case B_ADD_PROF: {
-        wstring n = trimmed(g_newProfile);
-        if (!validProfile(n)) g_note = tr(L"lift.badprofile");
-        else if (hasProfile(n)) g_note = tr(L"profiles.taken");
-        else if (!addProfile(n)) g_note = tr(L"history.saveerr");
+        Names n;
+        wstring p = checkNames(g_newNames, L"", &n);
+        if (p.empty()) return;
+        g_profNames[p] = n;
+        if (!addProfile(p) || !saveProfileNames(g_profNames)) g_note = tr(L"history.saveerr");
         else {
             g_profiles = listProfiles();
-            setEditText(E_PROFILE, L"");
-            g_note = tr(L"profiles.added", { n });
+            for (size_t i = 0; i < g_langs.size(); i++) setEditText(E_PROFILE + (int)i, L"");
+            g_note = tr(L"profiles.added", { profileName(p) });
         }
         return;
     }
     case B_REN_SAVE: {
         if (g_renameIdx < 0 || g_renameIdx >= (int)g_profiles.size()) return;
-        wstring from = g_profiles[g_renameIdx], to = trimmed(g_renameText);
-        if (!validProfile(to)) g_note = tr(L"lift.badprofile");
-        else if (isGuest(to) || (hasProfile(to) && _wcsicmp(from.c_str(), to.c_str()))) g_note = tr(L"profiles.taken");
-        else if (from != to && !renameProfile(from, to)) g_note = tr(L"history.saveerr");
-        else {
-            if (g_set.profile == from) pickProfile(to);
-            setScreen(PROFILES);
-        }
+        Names n;
+        wstring from = g_profiles[g_renameIdx], to = checkNames(g_renameNames, from, &n);
+        if (to.empty()) return;
+        if (from != to && !renameProfile(from, to)) { g_note = tr(L"history.saveerr"); return; }
+        if (g_set.profile == from) pickProfile(to);
+        g_profNames.erase(from);
+        g_profNames[to] = n;
+        bool saved = saveProfileNames(g_profNames);
+        setScreen(PROFILES);
+        if (!saved) g_note = tr(L"history.saveerr");
         return;
     }
-    case B_REN_CANCEL: g_renameIdx = -1; dropEdit(E_RENAME); g_note.clear(); return;
+    case B_REN_CANCEL: g_renameIdx = -1; dropNameEdits(E_RENAME); g_note.clear(); return;
     case B_DEL_PROF_YES:
         if (g_delIdx >= 0 && g_delIdx < (int)g_profiles.size()) {
             wstring p = g_profiles[g_delIdx];
             if (!deleteProfile(p)) { setScreen(PROFILES); g_note = tr(L"history.saveerr"); return; }
             if (g_set.profile == p) pickProfile(kGuest);
+            if (g_profNames.erase(p)) saveProfileNames(g_profNames);  // left behind if it fails, unseen until a profile has its id
         }
         setScreen(PROFILES);
         return;
@@ -1971,13 +2034,13 @@ static void scrollTo(int id, float off) {
     for (auto& a : g_areas)
         if (a.id == id) g_offs[id] = std::clamp(off, 0.f, a.max);
     // a text box is a window over the drawing and can't scroll with its row, so renaming stops
-    if (g_screen == PROFILES && id == SC_PROFILES && g_renameIdx >= 0) { g_renameIdx = -1; dropEdit(E_RENAME); }
+    if (g_screen == PROFILES && id == SC_PROFILES && g_renameIdx >= 0) { g_renameIdx = -1; dropNameEdits(E_RENAME); }
 }
 static void onEditChange(int id, const wstring& s) {
     if (id == E_PLAN && s != planName(g_plan)) { g_plan.name = s; g_plan.key.clear(); }
     else if (id == E_STEP && g_selStep >= 0 && g_selStep < (int)g_plan.custom.size()) g_plan.custom[g_selStep].name = s;
-    else if (id == E_PROFILE) g_newProfile = s;
-    else if (id == E_RENAME) g_renameText = s;
+    else if (id >= E_RENAME && id - E_RENAME < (int)g_renameNames.size()) g_renameNames[id - E_RENAME] = s;
+    else if (id >= E_PROFILE && id - E_PROFILE < (int)g_newNames.size()) g_newNames[id - E_PROFILE] = s;
     else if (id == E_EXNAME) g_exEdit.name = s;
 }
 
@@ -2219,6 +2282,13 @@ static int shot(const wstring& name, const wchar_t* file) {
         for (int i = 0; i < (int)g_exercises.size(); i++) if (g_exercises[i] == L"squat") g_exercise = i;
     }
     else if (name == L"profiles") { seedHistory(); setScreen(PROFILES); }
+    else if (name == L"profiles-rename") {  // Mei has a Chinese name, and Jack is being renamed
+        seedHistory();
+        g_profNames[L"Mei"] = { { L"en", L"Mei" }, { L"zh-Hans", L"梅" } };
+        setScreen(PROFILES);
+        g_newNames.back() = L"小明";
+        onButton(B_PREN + 1);
+    }
     else if (name == L"long-profiles") { seedLong(); setScreen(PROFILES); g_offs[SC_PROFILES] = 300; }
     else if (name == L"long-picker") { seedLong(); setScreen(HOME); g_profiles = listProfiles(); g_dialog = D_PROFILE; }
     else if (name == L"long-recent") { seedLong(); openLiftSetup(); pickExercise(L"squat"); }
@@ -2284,6 +2354,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     storeInit(data);
     loadFonts();
     g_langs = langList(g_langDir);
+    g_profNames = loadProfileNames();
     {   // history from before exercises had ids gets them, matched by name in every language
         std::map<wstring, wstring> names;
         for (auto& l : g_langs)

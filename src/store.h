@@ -3,6 +3,7 @@
 //   presets.txt    one block per preset, blank line between; written with the built-ins the first time
 //   running.txt    the workout or strength session in progress, so a restart picks it up
 //   History\<profile>.txt    the profile's workouts, one block each, oldest first
+//   profiles.txt   each profile's name in each language
 //   Strength.imported\       version 1's strength logs (<profile>.csv), kept after they're copied into History
 //   exercises.txt  your own exercises, and the built-in ones taken off the lists
 #pragma once
@@ -56,6 +57,13 @@ bool hasProfile(const std::wstring& name);  // ignoring case, as Windows file na
 bool addProfile(const std::wstring& name);
 bool renameProfile(const std::wstring& from, const std::wstring& to);  // keeps the history
 bool deleteProfile(const std::wstring& name);  // and its history
+// A profile's name in each UI language: language code -> name. The profile's id (above) stays its file name; one not in
+// profiles.txt (from before names per language) is called by its id in every language.
+typedef std::map<std::wstring, std::wstring> Names;
+std::map<std::wstring, Names> loadProfileNames();  // id -> names
+bool saveProfileNames(const std::map<std::wstring, Names>& m);
+// The name in `lang`, else in the first language of `order` that has one, else "".
+std::wstring nameIn(const Names& n, const std::wstring& lang, const std::vector<std::wstring>& order);
 
 // ---- history: one Entry per workout
 struct Entry {

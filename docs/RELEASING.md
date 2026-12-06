@@ -144,7 +144,7 @@ stays as you set it in `netplwiz`.
 |---|---|
 | Program, strings and font | `%LOCALAPPDATA%\Programs\GymClock` (`gymclock.exe`, `lang\`, `fonts\`) |
 | Settings, presets, workout in progress | `Data\settings.txt`, `Data\presets.txt`, `Data\running.txt` in that folder |
-| Profiles and their history | `Data\History\<profile>.txt` in that folder, one per person; Guest's is `Guest.txt` |
+| Profiles and their history | `Data\History\<profile>.txt` in that folder, one per person; Guest's is `Guest.txt`. Their names in each language: `Data\profiles.txt` |
 | Your own exercises, and built-in ones hidden | `Data\exercises.txt` in that folder |
 | Version 1's strength logs | `Data\Strength.imported\<profile>.csv`, kept after version 2 copied them into History |
 | Shortcuts | Desktop, and Start menu → GymClock |

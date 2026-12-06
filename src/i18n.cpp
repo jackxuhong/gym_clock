@@ -1,5 +1,6 @@
 #include "i18n.h"
 #include <stdio.h>
+#include <algorithm>
 #include <filesystem>
 #include <map>
 #include <set>
@@ -40,6 +41,8 @@ std::vector<Lang> langList(const wstring& dir) {
             wstring code = e.path().stem().wstring();
             v.push_back({ code, m.count(L"lang.name") ? m[L"lang.name"] : code });
         }
+    // a fixed order, not the folder's: a profile's name falls back through the languages in this order
+    std::sort(v.begin(), v.end(), [](const Lang& a, const Lang& b) { return a.code < b.code; });
     return v;
 }
 
