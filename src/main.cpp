@@ -1078,10 +1078,9 @@ static void drawLiftSetup() {
     x = barButton(B_START, tr(L"btn.start"), x, ST_ACCENT, e != nullptr);
     title(tr(L"mode.strength"), x);
     label(tr(L"lift.profile"), rc(41, TOP, 660, TOP + 30));
-    if (active) text(profileName(g_run.session.profile), rc(41, TOP + 34, 660, TOP + 98), 34, FG, SEMI);
-    else profileChips(41, TOP + 40, 660, TOP + 172);  // picks who's training for the whole app
-    label(tr(L"lift.exercise"), rc(41, TOP + 190, 660, TOP + 220));
-    drawPicker(41, TOP + 230, 660, H - 80);
+    text(profileName(active ? g_run.session.profile : g_set.profile), rc(41, TOP + 34, 660, TOP + 98), 34, FG, SEMI);  // picked on home
+    label(tr(L"lift.exercise"), rc(41, TOP + 120, 660, TOP + 150));
+    drawPicker(41, TOP + 160, 660, H - 80);
     float y = TOP + 20;
     if (e) {  // the one picked, and its sets and rest
         text(exName(*e), rc(720, TOP, W - 41, TOP + 64), 36, FG, SEMI);
@@ -1599,10 +1598,7 @@ static void setScreen(Screen s) {
     g_offs.clear();
     if (s == SETUP && g_plan.mode != Mode::Rest) addEdit(E_PLAN, kPlanBox, planName(g_plan), 40);
     if (s == PRESETS) g_presets = loadPresets();
-    if (s == LIFT_SETUP) {
-        g_profiles = listProfiles();
-        g_recent = recentKnown(g_run.kind == Running::STRENGTH ? g_run.session.profile : g_set.profile, 8);
-    }
+    if (s == LIFT_SETUP) g_recent = recentKnown(g_run.kind == Running::STRENGTH ? g_run.session.profile : g_set.profile, 8);
     if (s == HISTORY) {
         g_hist = loadHistory(g_set.profile);
         std::reverse(g_hist.begin(), g_hist.end());
@@ -1768,11 +1764,10 @@ static void onButton(int id) {
     }
     if (id >= B_EX) { g_exercise = id - B_EX; return; }
     if (id >= B_RECENT) { if (id - B_RECENT < (int)g_recent.size()) pickExercise(g_recent[id - B_RECENT]); return; }
-    if (id >= B_PROF) {  // who's training: from home, or Strength's setup
+    if (id >= B_PROF) {  // who's training, from home's picker
         if (id - B_PROF >= (int)g_profiles.size()) return;
         pickProfile(g_profiles[id - B_PROF]);
         g_dialog = D_NONE;
-        g_recent = recentKnown(g_set.profile, 8);
         return;
     }
     if (id >= B_SKIND && id < B_PROF) {
