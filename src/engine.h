@@ -134,14 +134,22 @@ struct Timer {
 };
 
 // ---- strength sessions
-struct Lift { std::wstring name; int sets = 4, rest = 60; };
-struct SetLog { int lift = 0, reps = 0; double kg = 0; };  // reps and kg 0: not entered
+// What an exercise logs per set: reps x kg; reps, with optional added kg; or seconds held.
+enum class ExKind { Weighted, Bodyweight, Hold };
+struct Lift {
+    std::wstring name;   // as it was called then, in case the exercise is deleted later
+    int sets = 4, rest = 60;
+    std::wstring id;     // the exercise's id; empty in history from before exercises had ids
+    ExKind kind = ExKind::Weighted;
+};
+struct SetLog { int lift = 0, reps = 0; double kg = 0; int secs = 0; };  // secs: a hold's; 0: not entered
 struct Session {
     std::wstring profile;
     std::vector<Lift> lifts;   // in the order done; the last is the current one
     std::vector<SetLog> log;
     int reps = 0;              // what the next set's fields show; they carry over from the last set
     double kg = 0;
+    int secs = 0;              // a hold's seconds, likewise
     long long startWall = 0;   // wall-clock ms the session began
     bool resting = false;
     int setsDone(int lift) const { int n = 0; for (auto& s : log) n += s.lift == lift; return n; }

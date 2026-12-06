@@ -80,6 +80,7 @@ Settings loadSettings() {
         else if (k == L"speech") s.speech = num(v) != 0;
         else if (k.compare(0, 6, L"voice.") == 0) s.voice[k.substr(6)] = v;
         else if (k == L"profile") s.profile = v;
+        else if (k == L"equip_missing") s.equipMissing = (unsigned)_wtoi64(v.c_str());
     }
     return s;
 }
@@ -87,7 +88,7 @@ bool saveSettings(const Settings& s) {
     wstring t = kv(L"lang", s.lang) + kv(L"digit", s.digit) + kv(L"h24", s.h24) + kv(L"vol_beep", s.volBeep) +
                 kv(L"vol_round", s.volRound) + kv(L"vol_buzz", s.volBuzz) + kv(L"vol_voice", s.volVoice) +
                 kv(L"spoken_beep", s.spoken[0]) + kv(L"spoken_round", s.spoken[1]) + kv(L"spoken_buzz", s.spoken[2]) +
-                kv(L"speech", s.speech) + kv(L"profile", s.profile);
+                kv(L"speech", s.speech) + kv(L"profile", s.profile) + kv(L"equip_missing", (long long)s.equipMissing);
     for (auto& [code, name] : s.voice) t += kv((L"voice." + code).c_str(), name);
     return writeText(at(L"settings.txt"), t);
 }
@@ -167,6 +168,45 @@ bool savePresets(const std::vector<Plan>& v) {
     return writeText(at(L"presets.txt"), s);
 }
 
+// ---- a strength session's exercises and sets, as lines in running.txt and the history:
+//   lift=sets|rest|name    liftex=id|kind (that lift's exercise)    set=lift|reps|kg*10[|secs (a hold)]
+static wstring liftsText(const std::vector<Lift>& lifts, const std::vector<SetLog>& log) {
+    wstring s;
+    for (auto& l : lifts)
+        s += kv(L"lift", std::to_wstring(l.sets) + L"|" + std::to_wstring(l.rest) + L"|" + l.name) +
+             kv(L"liftex", l.id + L"|" + kExKindId[(int)l.kind]);
+    for (auto& g : log) {
+        wstring v = std::to_wstring(g.lift) + L"|" + std::to_wstring(g.reps) + L"|" + std::to_wstring((long long)(g.kg * 10 + 0.5));
+        if (g.secs) v += L"|" + std::to_wstring(g.secs);
+        s += kv(L"set", v);
+    }
+    return s;
+}
+// Applies a lift, liftex or set line; false for any other key.
+static bool liftKey(std::vector<Lift>& lifts, std::vector<SetLog>& log, const wstring& k, const wstring& v) {
+    if (k == L"lift") {
+        auto f = split(v, L'|', 3);
+        if (f.size() < 3) return true;
+        Lift l;
+        l.name = f[2];
+        l.sets = clampi(num(f[0]), 0, 99);
+        l.rest = clampi(num(f[1]), 0, 600);
+        lifts.push_back(l);
+    } else if (k == L"liftex") {
+        auto f = split(v, L'|', 2);
+        if (lifts.empty() || f.size() < 2) return true;
+        lifts.back().id = f[0];
+        for (int i = 0; i < 3; i++) if (f[1] == kExKindId[i]) lifts.back().kind = (ExKind)i;
+    } else if (k == L"set") {
+        auto f = split(v, L'|', 4);
+        if (f.size() < 3 || num(f[0]) < 0 || num(f[0]) >= (int)lifts.size()) return true;
+        SetLog g = { num(f[0]), num(f[1]), num(f[2]) / 10.0 };
+        if (f.size() == 4) g.secs = num(f[3]);
+        log.push_back(g);
+    } else return false;
+    return true;
+}
+
 // ---- the workout in progress
 bool saveRunning(const Running& r, long long now, long long wallNow) {
     if (r.kind == Running::NONE) { clearRunning(); return true; }
@@ -177,11 +217,9 @@ bool saveRunning(const Running& r, long long now, long long wallNow) {
     for (long long l : r.laps) s += kv(L"lap", l);
     const Session& se = r.session;
     s += kv(L"profile", se.profile) + kv(L"startwall", se.startWall);
-    if (r.kind == Running::STRENGTH) {
-        s += kv(L"resting", se.resting) + kv(L"reps", se.reps) + kv(L"kg10", (long long)(se.kg * 10 + 0.5));
-        for (auto& l : se.lifts) s += kv(L"lift", std::to_wstring(l.sets) + L"|" + std::to_wstring(l.rest) + L"|" + l.name);
-        for (auto& g : se.log) s += kv(L"set", std::to_wstring(g.lift) + L"|" + std::to_wstring(g.reps) + L"|" + std::to_wstring((long long)(g.kg * 10 + 0.5)));
-    }
+    if (r.kind == Running::STRENGTH)
+        s += kv(L"resting", se.resting) + kv(L"reps", se.reps) + kv(L"kg10", (long long)(se.kg * 10 + 0.5)) + kv(L"holdsecs", se.secs) +
+             liftsText(se.lifts, se.log);
     return writeText(at(L"running.txt"), s);
 }
 bool loadRunning(Running& r, long long now, long long wallNow) {
@@ -205,13 +243,8 @@ bool loadRunning(Running& r, long long now, long long wallNow) {
         else if (k == L"resting") r.session.resting = num(v) != 0;
         else if (k == L"reps") r.session.reps = num(v);
         else if (k == L"kg10") r.session.kg = num(v) / 10.0;
-        else if (k == L"lift") {
-            auto f = split(v, L'|', 3);
-            if (f.size() == 3) r.session.lifts.push_back({ f[2], clampi(num(f[0]), 1, 20), clampi(num(f[1]), 0, 600) });
-        } else if (k == L"set") {
-            auto f = split(v, L'|', 3);
-            if (f.size() == 3 && num(f[0]) >= 0 && num(f[0]) < (int)r.session.lifts.size()) r.session.log.push_back({ num(f[0]), num(f[1]), num(f[2]) / 10.0 });
-        }
+        else if (k == L"holdsecs") r.session.secs = num(v);
+        else liftKey(r.session.lifts, r.session.log, k, v);
     }
     if (r.session.profile.empty()) r.session.profile = kGuest;  // saved by version 1
     if (!r.session.startWall) r.session.startWall = wall - active;
@@ -266,9 +299,7 @@ static wstring entryText(const Entry& e) {
         s += planText(e.plan) + kv(L"rounds_done", e.rounds);
         for (long long l : e.laps) s += kv(L"lap", l);
     }
-    for (auto& l : e.lifts) s += kv(L"lift", std::to_wstring(l.sets) + L"|" + std::to_wstring(l.rest) + L"|" + l.name);
-    for (auto& g : e.log) s += kv(L"set", std::to_wstring(g.lift) + L"|" + std::to_wstring(g.reps) + L"|" + std::to_wstring((long long)(g.kg * 10 + 0.5)));
-    return s + L"\n";
+    return s + liftsText(e.lifts, e.log) + L"\n";
 }
 std::vector<Entry> loadHistory(const wstring& profile) {
     std::vector<Entry> v;
@@ -285,13 +316,7 @@ std::vector<Entry> loadHistory(const wstring& profile) {
         else if (k == L"kind") e.strength = val == L"strength";
         else if (k == L"rounds_done") e.rounds = std::max(0, num(val));
         else if (k == L"lap") e.laps.push_back(_wtoi64(val.c_str()));
-        else if (k == L"lift") {
-            auto f = split(val, L'|', 3);
-            if (f.size() == 3) e.lifts.push_back({ f[2], std::max(0, num(f[0])), std::max(0, num(f[1])) });
-        } else if (k == L"set") {
-            auto f = split(val, L'|', 3);
-            if (f.size() == 3 && num(f[0]) >= 0 && num(f[0]) < (int)e.lifts.size()) e.log.push_back({ num(f[0]), num(f[1]), num(f[2]) / 10.0 });
-        } else planKey(e.plan, k, val);
+        else if (!liftKey(e.lifts, e.log, k, val)) planKey(e.plan, k, val);
     }
     std::stable_sort(v.begin(), v.end(), [](const Entry& a, const Entry& b) { return a.when < b.when; });
     return v;
@@ -314,14 +339,101 @@ bool deleteEntry(const wstring& profile, long long when) {
     v.erase(std::remove_if(v.begin(), v.end(), [&](const Entry& x) { return x.when == when; }), v.end());
     return saveHistory(profile, v);
 }
-std::vector<wstring> recentLifts(const wstring& profile, size_t max) {
+std::vector<wstring> recentExercises(const wstring& profile, size_t max) {
     std::vector<wstring> out;
     std::set<wstring> seen;
     auto v = loadHistory(profile);
     for (auto e = v.rbegin(); e != v.rend(); ++e)
         for (auto l = e->lifts.rbegin(); l != e->lifts.rend() && out.size() < max; ++l)
-            if (seen.insert(l->name).second) out.push_back(l->name);
+            if (!l->id.empty() && seen.insert(l->id).second) out.push_back(l->id);
     return out;
+}
+bool lastLift(const wstring& profile, const wstring& id, Lift* lift, SetLog* set) {
+    auto v = loadHistory(profile);
+    for (auto e = v.rbegin(); e != v.rend(); ++e)
+        for (auto s = e->log.rbegin(); s != e->log.rend(); ++s)
+            if (e->lifts[s->lift].id == id) { *lift = e->lifts[s->lift]; *set = *s; return true; }
+    return false;
+}
+
+// ---- exercises.txt: a "hide=<id>" line per built-in taken off the lists, then a block per exercise of your own
+std::wstring lower(wstring s) { for (auto& c : s) c = towlower(c); return s; }
+std::vector<Exercise> loadExercises() {
+    auto v = builtinExercises();
+    Exercise e;
+    Pairs pairs = readPairs(at(L"exercises.txt"));
+    pairs.push_back({ L"", L"" });
+    for (auto& [k, val] : pairs) {
+        if (k == L"hide") { for (auto& b : v) if (b.id == val) b.hidden = true; }
+        else if (k.empty()) {
+            if (!e.id.empty() && !e.name.empty()) {
+                e.own = true;
+                v.push_back(e);
+            }
+            e = Exercise();
+        } else if (k == L"id") e.id = val;
+        else if (k == L"name") e.name = val;
+        else if (k == L"kind") { for (int i = 0; i < 3; i++) if (val == kExKindId[i]) e.kind = (ExKind)i; }
+        else if (k == L"part") { for (int i = 0; i < kParts; i++) if (val == kPartId[i]) e.part = i; }
+        else if (k == L"sets") e.sets = clampi(num(val), 1, 20);
+        else if (k == L"reps") e.reps = clampi(num(val), 0, 999);
+        else if (k == L"secs") e.secs = clampi(num(val), 0, 99 * 60);
+        else if (k == L"rest") e.rest = clampi(num(val), 0, 600);
+    }
+    return v;
+}
+bool saveExercises(const std::vector<Exercise>& v) {
+    wstring s;
+    for (auto& e : v) if (!e.own && e.hidden) s += kv(L"hide", e.id);
+    for (auto& e : v)
+        if (e.own)
+            s += L"\n" + kv(L"id", e.id) + kv(L"name", e.name) + kv(L"kind", kExKindId[(int)e.kind]) + kv(L"part", kPartId[e.part]) +
+                 kv(L"sets", e.sets) + kv(L"reps", e.reps) + kv(L"secs", e.secs) + kv(L"rest", e.rest);
+    return writeText(at(L"exercises.txt"), s);
+}
+wstring newExerciseId(const std::vector<Exercise>& v) {
+    int n = 0;
+    for (auto& e : v) if (e.own && e.id.size() > 1 && e.id[0] == L'u') n = std::max(n, num(e.id.substr(1)));
+    return L"u" + std::to_wstring(n + 1);
+}
+bool linkLifts(const std::map<wstring, wstring>& builtinNames) {
+    auto ex = loadExercises();
+    size_t had = ex.size();
+    bool ok = true;
+    std::vector<std::pair<wstring, std::vector<Entry>>> changed;
+    for (auto& p : listProfiles()) {
+        auto v = loadHistory(p);
+        bool any = false;
+        for (auto& e : v)
+            for (int i = 0; i < (int)e.lifts.size(); i++) {
+                Lift& l = e.lifts[i];
+                if (!l.id.empty()) continue;
+                wstring low = lower(l.name);
+                int x = -1;
+                auto b = builtinNames.find(low);
+                for (int j = 0; j < (int)ex.size() && x < 0; j++)
+                    if (b != builtinNames.end() ? ex[j].id == b->second : ex[j].own && lower(ex[j].name) == low) x = j;
+                if (x < 0) {  // a new one of your own: weighted if it was ever done with weight
+                    Exercise n;
+                    n.own = true;
+                    n.id = newExerciseId(ex);
+                    n.name = l.name;
+                    n.sets = clampi(l.sets, 1, 20);
+                    n.rest = l.rest;
+                    n.kind = ExKind::Bodyweight;
+                    for (auto& s : e.log) if (s.lift == i && s.kg > 0) n.kind = ExKind::Weighted;
+                    ex.push_back(n);
+                    x = (int)ex.size() - 1;
+                }
+                l.id = ex[x].id;
+                l.kind = ex[x].kind;
+                any = true;
+            }
+        if (any) changed.push_back({ p, v });
+    }
+    if (ex.size() > had) ok = saveExercises(ex);  // first, so no history points at an exercise that isn't saved
+    for (auto& [p, v] : changed) ok = ok && saveHistory(p, v);
+    return ok;
 }
 
 long long localDay(long long wall) {
@@ -343,16 +455,27 @@ std::vector<Week> weekTotals(const std::vector<Entry>& v, long long now, int n) 
     }
     return out;
 }
-std::vector<Point> progress(const std::vector<Entry>& v, const wstring& exercise, bool* kg) {
-    auto is = [&](const Entry& e, const SetLog& s) { return s.lift < (int)e.lifts.size() && e.lifts[s.lift].name == exercise; };
-    *kg = false;
-    for (auto& e : v) for (auto& s : e.log) *kg |= is(e, s) && s.kg > 0;
+std::vector<Point> progress(const std::vector<Entry>& v, const wstring& id, Unit* unit) {
+    auto is = [&](const Entry& e, const SetLog& s) { return s.lift < (int)e.lifts.size() && e.lifts[s.lift].id == id; };
+    bool kg = false;
+    ExKind kind = ExKind::Weighted;
+    for (auto& e : v)
+        for (auto& s : e.log)
+            if (is(e, s)) { kg |= s.kg > 0; kind = e.lifts[s.lift].kind; }
+    *unit = kg ? U_KG : kind == ExKind::Hold ? U_SECS : U_REPS;
     std::vector<Point> out;
     for (auto& e : v) {
         double val = 0;
         bool any = false;
-        for (auto& s : e.log)
-            if (is(e, s)) { any = true; val = *kg ? std::max(val, s.kg) : val + s.reps; }
+        for (auto& s : e.log) {
+            if (!is(e, s)) continue;
+            any = true;
+            switch (*unit) {
+            case U_KG: val = std::max(val, s.kg); break;
+            case U_SECS: val = std::max(val, (double)s.secs); break;
+            default: val += s.reps;
+            }
+        }
         if (any) out.push_back({ e.when, val });
     }
     return out;

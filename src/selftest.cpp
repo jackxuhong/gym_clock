@@ -7,6 +7,8 @@
 #include <windows.h>
 #include <stdio.h>
 #include <filesystem>
+#include <map>
+#include <set>
 
 namespace fs = std::filesystem;
 using std::wstring;
@@ -191,7 +193,7 @@ int main() {
         Entry b;
         b.when = a.when + 3600000;
         b.strength = true;
-        b.lifts = { { L"Bench | flat", 2, 90 }, { L"Squat", 1, 120 } };
+        b.lifts = { { L"Bench | flat", 2, 90, L"bench_press" }, { L"Squat", 1, 120, L"squat" } };
         b.log = { { 0, 8, 60 }, { 0, 6, 62.5 } };
         Entry c;
         c.when = a.when + 60000;
@@ -206,17 +208,27 @@ int main() {
         CHECK(h[0].plan.mode == Mode::Tabata && h[0].plan.key == L"preset.tabata" && h[0].rounds == 8 && h[0].secs == 290 && h[0].finished);
         CHECK(!h[1].finished && h[1].laps.size() == 2 && h[1].laps[1] == 131000);
         CHECK(h[2].strength && h[2].lifts.size() == 2 && h[2].lifts[0].name == L"Bench | flat" && h[2].log.size() == 3 && h[2].log[1].kg == 62.5);
-        CHECK(recentLifts(L"Jack", 8) == std::vector<wstring>({ L"Squat", L"Bench | flat" }));
-        bool kg;
-        auto pr = progress(h, L"Bench | flat", &kg);
-        CHECK(kg && pr.size() == 1 && pr[0].v == 62.5);
-        Entry d = b;
+        CHECK(h[2].lifts[1].id == L"squat" && h[2].lifts[1].kind == ExKind::Weighted && h[2].log[2].secs == 0);
+        CHECK(recentExercises(L"Jack", 8) == std::vector<wstring>({ L"squat", L"bench_press" }));
+        Unit u;
+        auto pr = progress(h, L"bench_press", &u);
+        CHECK(u == U_KG && pr.size() == 1 && pr[0].v == 62.5);
+        Entry d = b;  // a day later: pull-ups and a plank
         d.when += 86400000;
-        d.lifts = { { L"Pull-up", 2, 90 } };
-        d.log = { { 0, 8, 0 }, { 0, 6, 0 } };
+        d.lifts = { { L"Pull-up", 2, 90, L"pullup", ExKind::Bodyweight }, { L"Plank", 2, 60, L"plank", ExKind::Hold } };
+        d.log = { { 0, 8 }, { 0, 6 }, { 1, 0, 0, 45 }, { 1, 0, 0, 60 } };
         CHECK(saveEntry(L"Jack", d));
-        pr = progress(loadHistory(L"Jack"), L"Pull-up", &kg);
-        CHECK(!kg && pr.size() == 1 && pr[0].v == 14);  // no weight: total reps
+        h = loadHistory(L"Jack");
+        pr = progress(h, L"pullup", &u);
+        CHECK(u == U_REPS && pr.size() == 1 && pr[0].v == 14);  // no weight: total reps
+        pr = progress(h, L"plank", &u);
+        CHECK(u == U_SECS && pr.size() == 1 && pr[0].v == 60);  // the longest hold
+        const Entry& dd = h.back();
+        CHECK(dd.lifts[1].kind == ExKind::Hold && dd.log[2].secs == 45 && dd.log[3].secs == 60 && dd.log[0].secs == 0);
+        Lift ll;
+        SetLog ls;
+        CHECK(lastLift(L"Jack", L"plank", &ll, &ls) && ll.sets == 2 && ls.secs == 60 && !lastLift(L"Jack", L"deadlift", &ll, &ls));
+        CHECK(lastLift(L"Jack", L"bench_press", &ll, &ls) && ls.kg == 62.5 && ls.reps == 6);
         CHECK(deleteEntry(L"Jack", c.when) && loadHistory(L"Jack").size() == 3);
         CHECK(renameProfile(L"Jack", L"Jacky") && loadHistory(L"Jacky").size() == 3 && loadHistory(L"Jack").empty());
         // weeks: the same day is the same week, 7 days earlier is the week before
@@ -244,6 +256,54 @@ int main() {
         CHECK(!fs::exists(old / L"Strength") && fs::exists(old / L"Strength.imported" / L"Mei.csv"));
         storeInit(old.wstring());
         CHECK(loadHistory(L"Mei").size() == 2);
+    }
+    {   // exercises: the built-ins, equipment, your own, and ids for history from before exercises had them
+        auto b = builtinExercises();
+        std::set<wstring> ids;
+        bool holdSecs = true;
+        for (auto& e : b) { ids.insert(e.id); holdSecs &= (e.kind == ExKind::Hold) == (e.secs > 0); }
+        CHECK(ids.size() == b.size() && b.size() == 39 && holdSecs);
+        for (auto code : { L"en", L"zh-Hans" }) {  // every built-in, body part and piece of equipment is named in every language
+            auto s = langStrings(L"lang", code);
+            int missing = 0;
+            for (auto& e : b) missing += !s.count(L"ex." + e.id);
+            for (auto p : kPartId) missing += !s.count(wstring(L"part.") + p);
+            for (auto q : kEquipId) missing += !s.count(wstring(L"equip.") + q);
+            CHECK(!s.empty() && missing == 0);
+        }
+        Exercise goblet;
+        for (auto& e : b) if (e.id == L"goblet_squat") goblet = e;
+        CHECK(available(goblet, 0) && available(goblet, EQ_KETTLEBELL) && available(goblet, EQ_DUMBBELLS) && !available(goblet, EQ_KETTLEBELL | EQ_DUMBBELLS));
+        CHECK(b[3].id == L"pushup" && available(b[3], ~0u) && !available(b[0], EQ_BENCH));  // push-ups need nothing
+        auto v = loadExercises();
+        CHECK(v.size() == b.size());
+        v[0].hidden = true;
+        Exercise mine;
+        mine.own = true;
+        mine.id = newExerciseId(v);
+        mine.name = L"Wall sit";
+        mine.kind = ExKind::Hold;
+        mine.part = P_LEGS;
+        mine.secs = 40;
+        v.push_back(mine);
+        CHECK(mine.id == L"u1" && saveExercises(v));
+        auto w = loadExercises();
+        CHECK(w.size() == b.size() + 1 && w[0].hidden && !w[1].hidden && w.back().name == L"Wall sit" && w.back().part == P_LEGS && w.back().kind == ExKind::Hold && w.back().secs == 40);
+        CHECK(newExerciseId(w) == L"u2");
+        // 2.0's history (Guest's, named in Chinese) and version 1's (Mei's, imported above) get ids
+        write(dir / L"Data1" / L"History" / L"Guest.txt",
+              L"when=13410000000000\nsecs=600\nfinished=1\nkind=strength\nlift=3|90|卧推\nlift=1|60|squat\nset=0|8|600\nset=1|5|0\n\n");
+        std::map<wstring, wstring> names;
+        for (auto code : { L"en", L"zh-Hans" })
+            for (auto& [k, val] : langStrings(L"lang", code)) if (k.compare(0, 3, L"ex.") == 0) names[lower(val)] = k.substr(3);
+        CHECK(linkLifts(names));
+        auto g = loadHistory(kGuest);
+        CHECK(g.size() == 1 && g[0].lifts[0].id == L"bench_press" && g[0].lifts[1].id == L"squat" && g[0].log[0].kg == 60);
+        auto m = loadHistory(L"Mei");  // "Bench, flat" isn't a built-in: it becomes one of Mei's own, weighted
+        CHECK(m.size() == 2 && m[0].lifts[0].id == L"u2" && m[0].lifts[0].kind == ExKind::Weighted && m[0].lifts[1].id == L"squat" && m[1].lifts[0].id == L"squat");
+        auto x = loadExercises();
+        CHECK(x.size() == b.size() + 2 && x.back().name == L"Bench, flat" && x.back().own && x.back().sets == 2);
+        CHECK(linkLifts(names) && loadExercises().size() == x.size());  // nothing left to link
     }
     {   // auto-update: versions, and GitHub's releases/latest reply (pretty-printed, as the API sends it)
         CHECK(versionNumber("v1.2.3") == 1002003 && versionNumber("1.10.0") > versionNumber("1.9.9"));

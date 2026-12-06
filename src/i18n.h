@@ -4,6 +4,7 @@
 #include <string>
 #include <vector>
 #include <initializer_list>
+#include <map>
 
 struct Lang { std::wstring code, name; };
 std::vector<Lang> langList(const std::wstring& dir);
@@ -16,3 +17,5 @@ const std::wstring& langCode();
 // else "key", and fills {0} with n.
 std::wstring tr(const wchar_t* key, std::initializer_list<std::wstring> args = {});
 std::wstring trn(const wchar_t* key, long long n, std::initializer_list<std::wstring> more = {});
+// One language file's strings as they are, without English underneath.
+std::map<std::wstring, std::wstring> langStrings(const std::wstring& dir, const std::wstring& code);
