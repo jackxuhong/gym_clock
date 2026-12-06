@@ -169,16 +169,15 @@ bool savePresets(const std::vector<Plan>& v) {
 }
 
 // ---- a strength session's exercises and sets, as lines in running.txt and the history:
-//   lift=sets|rest|name    liftex=id|kind|secs (that lift's exercise)    set=lift|reps|kg*10[|secs|km*100|kcal]
+//   lift=sets|rest|name    liftex=id|kind (that lift's exercise)    set=lift|reps|kg*10[|secs (a hold)]
 static wstring liftsText(const std::vector<Lift>& lifts, const std::vector<SetLog>& log) {
     wstring s;
     for (auto& l : lifts)
         s += kv(L"lift", std::to_wstring(l.sets) + L"|" + std::to_wstring(l.rest) + L"|" + l.name) +
-             kv(L"liftex", l.id + L"|" + kExKindId[(int)l.kind] + L"|" + std::to_wstring(l.secs));
+             kv(L"liftex", l.id + L"|" + kExKindId[(int)l.kind]);
     for (auto& g : log) {
         wstring v = std::to_wstring(g.lift) + L"|" + std::to_wstring(g.reps) + L"|" + std::to_wstring((long long)(g.kg * 10 + 0.5));
-        if (g.secs || g.km > 0 || g.kcal)
-            v += L"|" + std::to_wstring(g.secs) + L"|" + std::to_wstring((long long)(g.km * 100 + 0.5)) + L"|" + std::to_wstring(g.kcal);
+        if (g.secs) v += L"|" + std::to_wstring(g.secs);
         s += kv(L"set", v);
     }
     return s;
@@ -194,16 +193,15 @@ static bool liftKey(std::vector<Lift>& lifts, std::vector<SetLog>& log, const ws
         l.rest = clampi(num(f[1]), 0, 600);
         lifts.push_back(l);
     } else if (k == L"liftex") {
-        auto f = split(v, L'|', 3);
-        if (lifts.empty() || f.size() < 3) return true;
+        auto f = split(v, L'|', 2);
+        if (lifts.empty() || f.size() < 2) return true;
         lifts.back().id = f[0];
-        for (int i = 0; i < 4; i++) if (f[1] == kExKindId[i]) lifts.back().kind = (ExKind)i;
-        lifts.back().secs = clampi(num(f[2]), 0, 99 * 60);
+        for (int i = 0; i < 3; i++) if (f[1] == kExKindId[i]) lifts.back().kind = (ExKind)i;
     } else if (k == L"set") {
-        auto f = split(v, L'|', 6);
+        auto f = split(v, L'|', 4);
         if (f.size() < 3 || num(f[0]) < 0 || num(f[0]) >= (int)lifts.size()) return true;
         SetLog g = { num(f[0]), num(f[1]), num(f[2]) / 10.0 };
-        if (f.size() == 6) { g.secs = num(f[3]); g.km = num(f[4]) / 100.0; g.kcal = num(f[5]); }
+        if (f.size() == 4) g.secs = num(f[3]);
         log.push_back(g);
     } else return false;
     return true;
@@ -370,14 +368,12 @@ std::vector<Exercise> loadExercises() {
         else if (k.empty()) {
             if (!e.id.empty() && !e.name.empty()) {
                 e.own = true;
-                if (e.kind == ExKind::Cardio) e.part = P_CARDIO;
-                else if (e.part == P_CARDIO) e.part = P_OTHER;
                 v.push_back(e);
             }
             e = Exercise();
         } else if (k == L"id") e.id = val;
         else if (k == L"name") e.name = val;
-        else if (k == L"kind") { for (int i = 0; i < 4; i++) if (val == kExKindId[i]) e.kind = (ExKind)i; }
+        else if (k == L"kind") { for (int i = 0; i < 3; i++) if (val == kExKindId[i]) e.kind = (ExKind)i; }
         else if (k == L"part") { for (int i = 0; i < kParts; i++) if (val == kPartId[i]) e.part = i; }
         else if (k == L"sets") e.sets = clampi(num(val), 1, 20);
         else if (k == L"reps") e.reps = clampi(num(val), 0, 999);
@@ -461,12 +457,12 @@ std::vector<Week> weekTotals(const std::vector<Entry>& v, long long now, int n) 
 }
 std::vector<Point> progress(const std::vector<Entry>& v, const wstring& id, Unit* unit) {
     auto is = [&](const Entry& e, const SetLog& s) { return s.lift < (int)e.lifts.size() && e.lifts[s.lift].id == id; };
-    bool kg = false, km = false;
+    bool kg = false;
     ExKind kind = ExKind::Weighted;
     for (auto& e : v)
         for (auto& s : e.log)
-            if (is(e, s)) { kg |= s.kg > 0; km |= s.km > 0; kind = e.lifts[s.lift].kind; }
-    *unit = kg ? U_KG : kind == ExKind::Hold ? U_SECS : kind == ExKind::Cardio ? (km ? U_KM : U_MINS) : U_REPS;
+            if (is(e, s)) { kg |= s.kg > 0; kind = e.lifts[s.lift].kind; }
+    *unit = kg ? U_KG : kind == ExKind::Hold ? U_SECS : U_REPS;
     std::vector<Point> out;
     for (auto& e : v) {
         double val = 0;
@@ -477,8 +473,6 @@ std::vector<Point> progress(const std::vector<Entry>& v, const wstring& id, Unit
             switch (*unit) {
             case U_KG: val = std::max(val, s.kg); break;
             case U_SECS: val = std::max(val, (double)s.secs); break;
-            case U_KM: val += s.km; break;
-            case U_MINS: val += s.secs / 60.0; break;
             default: val += s.reps;
             }
         }

@@ -6,23 +6,21 @@
 #include "engine.h"
 
 enum Equip : unsigned {
-    EQ_BARBELL = 1, EQ_DUMBBELLS = 2, EQ_KETTLEBELL = 4, EQ_PULLUP = 8, EQ_DIP = 16, EQ_CABLE = 32, EQ_BENCH = 64,
-    EQ_BIKE = 128, EQ_ROWER = 256, EQ_TREADMILL = 512, EQ_ELLIPTICAL = 1024, EQ_ROPE = 2048
+    EQ_BARBELL = 1, EQ_DUMBBELLS = 2, EQ_KETTLEBELL = 4, EQ_PULLUP = 8, EQ_DIP = 16, EQ_CABLE = 32, EQ_BENCH = 64
 };
-static const int kEquip = 12;  // "equip.<id>" names them; settings keep the bits of the ones not there
-static const wchar_t* const kEquipId[kEquip] = { L"barbell", L"dumbbells", L"kettlebell", L"pullup", L"dip", L"cable", L"bench",
-                                                 L"bike", L"rower", L"treadmill", L"elliptical", L"rope" };
+static const int kEquip = 7;  // "equip.<id>" names them; settings keep the bits of the ones not there
+static const wchar_t* const kEquipId[kEquip] = { L"barbell", L"dumbbells", L"kettlebell", L"pullup", L"dip", L"cable", L"bench" };
 
-enum Part { P_CHEST, P_BACK, P_LEGS, P_SHOULDERS, P_ARMS, P_CORE, P_OTHER, P_CARDIO };
-static const int kParts = 8;  // "part.<id>" names them
-static const wchar_t* const kPartId[kParts] = { L"chest", L"back", L"legs", L"shoulders", L"arms", L"core", L"other", L"cardio" };
-static const wchar_t* const kExKindId[4] = { L"weighted", L"bodyweight", L"hold", L"cardio" };
+enum Part { P_CHEST, P_BACK, P_LEGS, P_SHOULDERS, P_ARMS, P_CORE, P_OTHER };
+static const int kParts = 7;  // "part.<id>" names them
+static const wchar_t* const kPartId[kParts] = { L"chest", L"back", L"legs", L"shoulders", L"arms", L"core", L"other" };
+static const wchar_t* const kExKindId[3] = { L"weighted", L"bodyweight", L"hold" };
 
 struct Exercise {
     std::wstring id, name;  // name: your own exercises only; built-ins are named by "ex.<id>"
     ExKind kind = ExKind::Weighted;
-    int part = P_OTHER;     // P_CARDIO for every cardio exercise
-    int sets = 3, reps = 10, secs = 0, rest = 60;  // defaults; secs: a hold's per set, a cardio block's in all
+    int part = P_OTHER;
+    int sets = 3, reps = 10, secs = 0, rest = 60;  // defaults; secs: a hold's, per set
     unsigned need = 0, alt = 0;  // equipment it needs, or else `alt` (a goblet squat: a kettlebell, or dumbbells)
     bool own = false, hidden = false;
 };
@@ -36,7 +34,6 @@ inline std::vector<Exercise> builtinExercises() {
         e.id = id; e.kind = k; e.part = part; e.sets = sets; e.reps = reps; e.secs = secs; e.rest = rest; e.need = need; e.alt = alt;
         return e;
     };
-    auto cardio = [&](const wchar_t* id, int mins, unsigned need) { return x(id, K::Cardio, P_CARDIO, 1, 0, mins * 60, 0, need); };
     return {
         x(L"bench_press", K::Weighted, P_CHEST, 3, 5, 0, 180, EQ_BARBELL | EQ_BENCH),
         x(L"incline_bench", K::Weighted, P_CHEST, 3, 8, 0, 120, EQ_BARBELL | EQ_BENCH),
@@ -77,12 +74,5 @@ inline std::vector<Exercise> builtinExercises() {
         x(L"ab_wheel", K::Bodyweight, P_CORE, 3, 10, 0, 60, 0),
         x(L"russian_twist", K::Bodyweight, P_CORE, 3, 20, 0, 60, 0),
         x(L"dead_bug", K::Bodyweight, P_CORE, 3, 10, 0, 60, 0),
-        cardio(L"bike", 20, EQ_BIKE),
-        cardio(L"rower", 10, EQ_ROWER),
-        cardio(L"treadmill", 20, EQ_TREADMILL),
-        cardio(L"elliptical", 20, EQ_ELLIPTICAL),
-        cardio(L"jump_rope", 5, EQ_ROPE),
-        cardio(L"walk", 30, 0),
-        cardio(L"run", 20, 0),
     };
 }

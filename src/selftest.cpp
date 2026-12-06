@@ -213,21 +213,18 @@ int main() {
         Unit u;
         auto pr = progress(h, L"bench_press", &u);
         CHECK(u == U_KG && pr.size() == 1 && pr[0].v == 62.5);
-        Entry d = b;  // a day later: pull-ups, a plank, and the bike
+        Entry d = b;  // a day later: pull-ups and a plank
         d.when += 86400000;
-        d.lifts = { { L"Pull-up", 2, 90, L"pullup", ExKind::Bodyweight }, { L"Plank", 2, 60, L"plank", ExKind::Hold },
-                    { L"Bike", 1, 0, L"bike", ExKind::Cardio, 1200 } };
-        d.log = { { 0, 8 }, { 0, 6 }, { 1, 0, 0, 45 }, { 1, 0, 0, 60 }, { 2, 0, 0, 1260, 9.25, 210 } };
+        d.lifts = { { L"Pull-up", 2, 90, L"pullup", ExKind::Bodyweight }, { L"Plank", 2, 60, L"plank", ExKind::Hold } };
+        d.log = { { 0, 8 }, { 0, 6 }, { 1, 0, 0, 45 }, { 1, 0, 0, 60 } };
         CHECK(saveEntry(L"Jack", d));
         h = loadHistory(L"Jack");
         pr = progress(h, L"pullup", &u);
         CHECK(u == U_REPS && pr.size() == 1 && pr[0].v == 14);  // no weight: total reps
         pr = progress(h, L"plank", &u);
         CHECK(u == U_SECS && pr.size() == 1 && pr[0].v == 60);  // the longest hold
-        pr = progress(h, L"bike", &u);
-        CHECK(u == U_KM && pr.size() == 1 && pr[0].v == 9.25);
         const Entry& dd = h.back();
-        CHECK(dd.lifts[2].kind == ExKind::Cardio && dd.lifts[2].secs == 1200 && dd.log[4].secs == 1260 && dd.log[4].km == 9.25 && dd.log[4].kcal == 210);
+        CHECK(dd.lifts[1].kind == ExKind::Hold && dd.log[2].secs == 45 && dd.log[3].secs == 60 && dd.log[0].secs == 0);
         Lift ll;
         SetLog ls;
         CHECK(lastLift(L"Jack", L"plank", &ll, &ls) && ll.sets == 2 && ls.secs == 60 && !lastLift(L"Jack", L"deadlift", &ll, &ls));
@@ -263,9 +260,9 @@ int main() {
     {   // exercises: the built-ins, equipment, your own, and ids for history from before exercises had them
         auto b = builtinExercises();
         std::set<wstring> ids;
-        bool cardioPart = true;
-        for (auto& e : b) { ids.insert(e.id); cardioPart &= (e.kind == ExKind::Cardio) == (e.part == P_CARDIO); }
-        CHECK(ids.size() == b.size() && b.size() == 46 && cardioPart);
+        bool holdSecs = true;
+        for (auto& e : b) { ids.insert(e.id); holdSecs &= (e.kind == ExKind::Hold) == (e.secs > 0); }
+        CHECK(ids.size() == b.size() && b.size() == 39 && holdSecs);
         for (auto code : { L"en", L"zh-Hans" }) {  // every built-in, body part and piece of equipment is named in every language
             auto s = langStrings(L"lang", code);
             int missing = 0;
@@ -284,14 +281,14 @@ int main() {
         Exercise mine;
         mine.own = true;
         mine.id = newExerciseId(v);
-        mine.name = L"Sled push";
-        mine.kind = ExKind::Cardio;
-        mine.part = P_LEGS;  // cardio has no body part
-        mine.secs = 300;
+        mine.name = L"Wall sit";
+        mine.kind = ExKind::Hold;
+        mine.part = P_LEGS;
+        mine.secs = 40;
         v.push_back(mine);
         CHECK(mine.id == L"u1" && saveExercises(v));
         auto w = loadExercises();
-        CHECK(w.size() == b.size() + 1 && w[0].hidden && !w[1].hidden && w.back().name == L"Sled push" && w.back().part == P_CARDIO && w.back().secs == 300);
+        CHECK(w.size() == b.size() + 1 && w[0].hidden && !w[1].hidden && w.back().name == L"Wall sit" && w.back().part == P_LEGS && w.back().kind == ExKind::Hold && w.back().secs == 40);
         CHECK(newExerciseId(w) == L"u2");
         // 2.0's history (Guest's, named in Chinese) and version 1's (Mei's, imported above) get ids
         write(dir / L"Data1" / L"History" / L"Guest.txt",

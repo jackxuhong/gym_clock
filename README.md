@@ -21,8 +21,8 @@ Same stack as the bike console, [echelon_win](https://github.com/jackxuhong/eche
 | **Strength:** a big Set done button, reps and weight logged | **中文:** every screen in English or Simplified Chinese |
 | ![History: past workouts and minutes per week](docs/screenshots/history.png) | ![Progress: the heaviest squat per session](docs/screenshots/progress.png) |
 | **History:** each person's workouts, and minutes per week | **Progress:** the heaviest set of an exercise, session by session |
-| ![Picking an exercise: Strength, Legs](docs/screenshots/exercise-picker.png) | ![Cardio: 20 minutes on the bike](docs/screenshots/cardio.png) |
-| **Exercises:** picked in two taps, with last time's sets and rest | **Cardio:** a countdown or stopwatch, then the distance and calories |
+| ![Picking an exercise: Legs](docs/screenshots/exercise-picker.png) | ![Settings, Exercises: Legs](docs/screenshots/exercises.png) |
+| **Exercises:** picked in two taps, with last time's sets and rest | **Settings → Exercises:** add your own, hide the ones you never do |
 
 (Drawn by the app itself with `--shot`.)
 
@@ -45,10 +45,9 @@ and six built-in ones can be edited. There are countdown beeps, a next-step tone
 volume, and each can be spoken instead (see [Voices](#voices)). The screen stays on, and a workout in progress resumes
 with the right time left after a crash or restart.
 
-**Exercises:** Strength picks from 46 built-in exercises (`src/exercises.h`): your recent ones first, else Strength →
-body part → exercise, or Cardio → exercise. Each logs what suits it: reps × kg, bodyweight reps (with optional added
-kg), seconds held, or for cardio the time, distance and calories. A cardio pick runs a countdown, or a stopwatch if no
-time is set. Sets, reps, weight and rest start at what that person did last time, or at the exercise's defaults.
+**Exercises:** Strength picks from 39 built-in exercises (`src/exercises.h`): your recent ones first, else a body part,
+then the exercise. Each logs what suits it: reps × kg, bodyweight reps (with optional added kg), or seconds held. Sets,
+reps, weight and rest start at what that person did last time, or at the exercise's defaults.
 Settings → Exercises adds your own, edits or deletes them, and hides built-in ones; Settings → My equipment hides
 exercises that need something your gym doesn't have.
 
@@ -56,7 +55,7 @@ exercises that need something your gym doesn't have.
 Settings → Profiles). Every workout is saved to that person's history, finished or ended early: the time, the rounds
 or laps, and for strength each set. History lists them, with this week's workouts and minutes and a chart of the last
 8 weeks. Tap one for its details, or to delete it. Progress charts an exercise session by session: its heaviest set,
-or for one without weight its total reps, longest hold, or cardio distance. A quick Rest isn't saved, nor is a workout
+or for one without weight its total reps or longest hold. A quick Rest isn't saved, nor is a workout
 ended in its first 30 seconds.
 
 ## Files

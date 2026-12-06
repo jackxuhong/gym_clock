@@ -64,8 +64,8 @@ enum Btn { B_NONE, B_EXIT, B_EXIT_YES, B_NO, B_SETTINGS, B_PRESETS, B_BACK, B_HO
            B_PAUSE, B_RESUME, B_SKIP, B_RESTART, B_END, B_LAP, B_ROUND, B_H24, B_H12, B_SPEECH, B_SPEECH_OFF, B_ADD_WORK, B_ADD_REST,
            B_SETDONE, B_REST_SKIP, B_REST_ADD, B_NEXT_LIFT, B_FINISH, B_END_SESSION, B_END_YES, B_UPD_YES, B_UPD_NO, B_UPD_CHECK,
            B_REPS_DEC, B_REPS_INC, B_KG_DEC, B_KG_INC, B_HISTORY, B_PROFILE, B_PROFILES, B_PROGRESS, B_ADD_PROF, B_REN_SAVE,
-           B_REN_CANCEL, B_DEL_ENTRY, B_DEL_ENTRY_YES, B_DEL_PROF_YES, B_EXERCISES, B_EQUIPMENT, B_PICK_STR, B_PICK_CARDIO,
-           B_PICK_UP, B_PICK_ADD, B_EX_SAVE, B_SECS_DEC, B_SECS_INC, B_CARDIO_DONE, B_DEL_EX_YES,
+           B_REN_CANCEL, B_DEL_ENTRY, B_DEL_ENTRY_YES, B_DEL_PROF_YES, B_EXERCISES, B_EQUIPMENT,
+           B_PICK_UP, B_PICK_ADD, B_EX_SAVE, B_SECS_DEC, B_SECS_INC, B_DEL_EX_YES,
            B_MODE = 100,   // + Mode; + kModes is Strength
            B_FIELD = 200,  // + field * 2 (+1 for up)
            B_LANG = 300, B_COLOR = 340, B_VOL = 360, B_SPOKEN = 370, B_QUICK = 380, B_VOICE = 390,
@@ -73,9 +73,9 @@ enum Btn { B_NONE, B_EXIT, B_EXIT_YES, B_NO, B_SETTINGS, B_PRESETS, B_BACK, B_HO
            B_PROF = 500, B_RECENT = 600, B_EX = 700, B_PREN = 800, B_PDEL = 900,
            B_PROW = 1000, B_PSTART = 3000,  // + preset
            B_PART = 4000, B_PICKEX = 4100, B_EXROW = 4300, B_EXDEL = 4500,  // + body part; + exercise in the list shown
-           B_EQUIP = 4700, B_EXKIND = 4720, B_EXPART = 4740, B_EXCAT = 4760,  // + equipment, kind, part, strength/cardio
+           B_EQUIP = 4700, B_EXKIND = 4720, B_EXPART = 4740,  // + equipment, kind, body part
            B_HROW = 5000 };                 // + history entry
-enum Field { F_WARMUP, F_WORK, F_REST, F_ROUNDS, F_SETS, F_SETREST, F_LSETS, F_LREST, F_CTIME };
+enum Field { F_WARMUP, F_WORK, F_REST, F_ROUNDS, F_SETS, F_SETREST, F_LSETS, F_LREST };
 enum Dialog { D_NONE, D_EXIT, D_DELETE, D_END_SESSION, D_PROFILE, D_DEL_ENTRY, D_DEL_PROFILE, D_DEL_EX };
 enum Sound { S_BEEP, S_ROUND, S_BUZZ };
 struct Hit { D2D1_RECT_F r; int id; };
@@ -104,13 +104,12 @@ static bool g_dragging;
 
 static std::vector<Exercise> g_exList;  // every exercise: the built-ins, then your own
 static wstring g_liftEx;                 // the one picked on Strength's setup (an id), or none
-static int g_liftSets = 4, g_liftRest = 60, g_liftTime = 1200;  // its sets and rest, or a cardio block's time (0: counts up)
-static int g_pickLevel, g_pickPart;      // picking: 0 recent, Strength, Cardio; 1 body parts; 2 g_pickPart's exercises
+static int g_liftSets = 4, g_liftRest = 60;  // its sets and rest
+static int g_pickLevel, g_pickPart;      // picking: 0 recent ones and body parts; 1 g_pickPart's exercises
 static std::vector<int> g_shownEx;       // exercises listed on screen, as indexes into g_exList
 static int g_manPart;                    // the Exercises screen's body part
 static Exercise g_exEdit;                // the exercise being added or edited
 static Screen g_exFrom = EXERCISES;      // where it goes back to
-static wstring g_km, g_kcal;             // a cardio block's distance and calories, as typed
 static std::vector<wstring> g_profiles, g_recent;  // g_recent: exercise ids, newest first
 static bool g_saved = true;   // the last workout or set reached the history
 static std::vector<Entry> g_hist;  // the profile's history, newest first
@@ -494,15 +493,14 @@ static void speechTick() {
 }
 
 // ---- text boxes (Win32 EDIT controls over the drawing; the touch keyboard opens when one gets focus)
-enum { E_PLAN = 1, E_STEP, E_PROFILE, E_EXNAME, E_RENAME, E_KM, E_KCAL };
+enum { E_PLAN = 1, E_STEP, E_PROFILE, E_EXNAME, E_RENAME };
 enum { T_TICK = 1, T_REFOCUS };  // timers
 struct Edit { HWND h; int id; D2D1_RECT_F r; };
 static std::vector<Edit> g_edits;
 static HFONT g_editFont;
 static HBRUSH g_panelBrush;
 static const D2D1_RECT_F kPlanBox = { 41, TOP + 34, 640, TOP + 98 }, kProfileBox = { 41, TOP + 34, 660, TOP + 98 },
-                         kSteps = { 680, TOP, W - 27, H - 24 }, kKmBox = { 958, TOP + 70, W - 55, TOP + 134 },
-                         kKcalBox = { 958, TOP + 210, W - 55, TOP + 274 };
+                         kSteps = { 680, TOP, W - 27, H - 24 };
 static D2D1_RECT_F stepRow(int i) { return rc(kSteps.left + 16, kSteps.top + 16 + i * 64.f, kSteps.right - 16, kSteps.top + 72 + i * 64.f); }
 static D2D1_RECT_F stepNameBox(int i) { D2D1_RECT_F r = stepRow(i); return rc(r.left + 132, r.top, r.left + 352, r.bottom); }
 static const int kProfileRows = 6;  // shortcut: Profiles shows Guest and 5 more; scroll it if a family ever has more
@@ -680,7 +678,6 @@ static int& fieldRef(Field f) {
     case F_SETS: return g_plan.sets;
     case F_SETREST: return g_plan.setRest;
     case F_LSETS: return g_liftSets;
-    case F_CTIME: return g_liftTime;
     default: return g_liftRest;
     }
 }
@@ -691,13 +688,11 @@ static void fieldRange(Field f, int* lo, int* hi) {
     else if (f == F_WORK) { *lo = g_plan.mode == Mode::Emom ? 10 : 5; *hi = 99 * 60; }
     else if (f == F_ROUNDS) { *lo = 1; *hi = 99; }
     else if (f == F_SETS || f == F_LSETS) { *lo = 1; *hi = 20; }
-    else if (f == F_CTIME) *hi = 99 * 60;
 }
 static int timeStep(int v, bool up) { return up ? (v < 60 ? 5 : v < 300 ? 15 : 60) : (v <= 60 ? 5 : v <= 300 ? 15 : 60); }
 static wstring fieldValue(Field f) {
     int v = fieldRef(f);
     if (!isTime(f)) return std::to_wstring(v);
-    if (f == F_CTIME && !v) return tr(L"setup.countsup");
     return v == 0 && (f == F_WARMUP || f == F_REST || f == F_SETREST || f == F_LREST) ? tr(L"setup.off") : secsText(v);
 }
 static const wchar_t* fieldKey(Field f) {
@@ -709,7 +704,6 @@ static const wchar_t* fieldKey(Field f) {
     case F_SETS: return L"field.sets";
     case F_SETREST: return L"field.setrest";
     case F_LSETS: return L"field.sets";
-    case F_CTIME: return L"field.time";
     default: return L"field.rest";
     }
 }
@@ -998,7 +992,8 @@ static void backChip(int id, float x, float y) {
     R->DrawLine(D2D1::Point2F(x + 22, y + 28), D2D1::Point2F(x + 32, y + 38), br(FG), 3);
 }
 static std::vector<int> g_shownParts;  // body parts listed while picking
-// Picking an exercise: recent ones, then Strength or Cardio; Strength then shows body parts, then a part's exercises.
+static wstring partName(int p) { return tr((L"part." + wstring(kPartId[p])).c_str()); }
+// Picking an exercise: recent ones and the body parts as big buttons, then a body part's exercises.
 static void drawPicker(float left, float top, float right, float bottom) {
     if (g_pickLevel == 0) {
         std::vector<wstring> names;
@@ -1008,30 +1003,27 @@ static void drawPicker(float left, float top, float right, float bottom) {
             if (g_recent[i] == g_liftEx) lit = (int)i;
         }
         float y = chipFlow(B_RECENT, names, lit, left, top, right, top + 132) + (names.empty() ? 0 : 10);
-        float bw = (right - left - 20) / 2;
-        button(B_PICK_STR, rc(left, y, left + bw, y + 96), tr(L"pick.strength"), ST_NORMAL, true, 32);
-        button(B_PICK_CARDIO, rc(left + bw + 20, y, right, y + 96), tr(L"pick.cardio"), ST_NORMAL, true, 32);
-        button(B_PICK_ADD, rc(left, y + 116, right, y + 180), tr(L"pick.add"), ST_GHOST, true, 26);
+        g_shownParts.clear();
+        for (int p = 0; p < kParts; p++) if (!exercisesIn(p, false).empty()) g_shownParts.push_back(p);
+        const float gap = 16, bw = (right - left - 2 * gap) / 3, bh = 72;  // three to a row
+        for (size_t i = 0; i < g_shownParts.size(); i++) {
+            float l = left + (i % 3) * (bw + gap), t = y + (i / 3) * (bh + gap);
+            button(B_PART + (int)i, rc(l, t, l + bw, t + bh), partName(g_shownParts[i]), ST_NORMAL, true, 28);
+        }
+        y += ((g_shownParts.size() + 2) / 3) * (bh + gap);
+        button(B_PICK_ADD, rc(left, y, right, y + 64), tr(L"pick.add"), ST_GHOST, true, 26);
         return;
     }
     backChip(B_PICK_UP, left, top);
-    wstring crumb = g_pickLevel == 1 ? tr(L"pick.strength") : tr((L"part." + wstring(kPartId[g_pickPart])).c_str());
-    text(crumb, rc(left + 76, top, right, top + 56), 28, FG, SEMI);
+    text(partName(g_pickPart), rc(left + 76, top, right, top + 56), 28, FG, SEMI);
     std::vector<wstring> names;
     int lit = -1;
-    if (g_pickLevel == 1) {
-        g_shownParts.clear();
-        for (int p = 0; p < P_CARDIO; p++)
-            if (!exercisesIn(p, false).empty()) { g_shownParts.push_back(p); names.push_back(tr((L"part." + wstring(kPartId[p])).c_str())); }
-        chipFlow(B_PART, names, -1, left, top + 76, right, bottom);
-    } else {
-        g_shownEx = exercisesIn(g_pickPart, false);
-        for (size_t i = 0; i < g_shownEx.size(); i++) {
-            names.push_back(exName(g_exList[g_shownEx[i]]));
-            if (g_exList[g_shownEx[i]].id == g_liftEx) lit = (int)i;
-        }
-        chipFlow(B_PICKEX, names, lit, left, top + 76, right, bottom);
+    g_shownEx = exercisesIn(g_pickPart, false);
+    for (size_t i = 0; i < g_shownEx.size(); i++) {
+        names.push_back(exName(g_exList[g_shownEx[i]]));
+        if (g_exList[g_shownEx[i]].id == g_liftEx) lit = (int)i;
     }
+    chipFlow(B_PICKEX, names, lit, left, top + 76, right, bottom);
     if (names.empty()) para(tr(L"pick.none"), rc(left, top + 76, right, bottom), 24, MUTE);
 }
 
@@ -1047,13 +1039,10 @@ static void drawLiftSetup() {
     label(tr(L"lift.exercise"), rc(41, TOP + 190, 660, TOP + 220));
     drawPicker(41, TOP + 230, 660, H - 80);
     float y = TOP + 20;
-    if (e) {  // the one picked, and its sets and rest, or its time
+    if (e) {  // the one picked, and its sets and rest
         text(exName(*e), rc(720, TOP, W - 41, TOP + 64), 36, FG, SEMI);
-        if (e->kind == ExKind::Cardio) fieldRow(F_CTIME, rc(720, TOP + 76, W - 41, TOP + 160));
-        else {
-            fieldRow(F_LSETS, rc(720, TOP + 76, W - 41, TOP + 160));
-            fieldRow(F_LREST, rc(720, TOP + 168, W - 41, TOP + 252));
-        }
+        fieldRow(F_LSETS, rc(720, TOP + 76, W - 41, TOP + 160));
+        fieldRow(F_LREST, rc(720, TOP + 168, W - 41, TOP + 252));
         y = TOP + 290;
     }
     if (active) {  // what's done so far this session
@@ -1066,39 +1055,8 @@ static void drawLiftSetup() {
 
 static wstring setText(const SetLog& s, ExKind k) {
     if (k == ExKind::Hold) return tr(L"lift.secsval", { s.secs ? std::to_wstring(s.secs) : L"–" });
-    if (k == ExKind::Cardio) {
-        wstring t = clock(s.secs * 1000LL);
-        if (s.km > 0) t += L" · " + tr(L"lift.kmval", { kgText(s.km) });
-        if (s.kcal) t += L" · " + tr(L"lift.kcalval", { std::to_wstring(s.kcal) });
-        return t;
-    }
     wstring r = s.reps ? std::to_wstring(s.reps) : L"–";
     return s.kg > 0 ? tr(L"lift.setval", { r, kgText(s.kg) }) : tr(L"lift.repsonly", { r });
-}
-// A cardio block: its clock (down from the time set, or up), Pause and Finish, and boxes for distance and calories.
-static void drawCardio(const Lift& l) {
-    long long now = nowMs();
-    const Timer& t = g_run.timer;
-    D2D1_RECT_F main = rc(27, TOP, 900, 620);
-    fill(rc(main.left, main.top, main.left + 16, main.bottom), t.done() ? REST : WORK, 8);
-    long long shown = t.done() ? l.secs * 1000LL : !l.secs ? t.inStep(now) : t.left(now) + 999;
-    wstring head = t.done() ? tr(L"lift.timeup") : t.paused() ? tr(L"run.paused") : L"";
-    text(head, rc(main.left + 40, main.top, main.right, main.top + 70), 48, t.done() ? REST : FG, BOLD);
-    digits(clock(shown), rc(main.left + 40, main.top + 70, main.right, main.top + 400), 330, t.paused() ? MUTE : kDigit[g_set.digit], 0);
-    if (l.secs && t.cur()) {
-        double f = std::clamp(t.inStep(now) / (l.secs * 1000.0), 0.0, 1.0);
-        fill(rc(main.left + 40, main.top + 420, main.right - 20, main.top + 436), LINE, 8);
-        fill(rc(main.left + 40, main.top + 420, main.left + 40 + (float)f * (main.right - 60 - main.left), main.top + 436), WORK, 8);
-    }
-    para(tr(L"lift.cardiohint"), rc(main.left + 40, main.top + 456, main.right, main.bottom), 26, MUTE);
-    if (!t.done()) button(t.paused() ? B_RESUME : B_PAUSE, rc(27, 640, 680, H - 20), tr(t.paused() ? L"btn.resume" : L"btn.pause"), ST_NORMAL, true, 36);
-    button(B_CARDIO_DONE, rc(t.done() ? 27.f : 700.f, 640, W - 27, H - 20), tr(L"btn.finish"), ST_GO, true, 48);
-    D2D1_RECT_F p = rc(930, TOP, W - 27, 620);
-    fill(p, PANEL, 14);
-    label(tr(L"lift.km"), rc(p.left + 28, p.top + 20, p.right - 28, p.top + 56));
-    editBox(kKmBox, g_km);
-    label(tr(L"lift.kcal"), rc(p.left + 28, p.top + 160, p.right - 28, p.top + 196));
-    editBox(kKcalBox, g_kcal);
 }
 static void drawLift() {
     long long now = nowMs();
@@ -1110,15 +1068,12 @@ static void drawLift() {
     D2D1_RECT_F main = rc(27, TOP, 900, 620);
     if (se.liftDone()) {
         text(tr(L"lift.complete", { liftName(l) }), rc(main.left + 20, main.top + 40, main.right, main.top + 120), 52, GREEN, SEMI);
-        if (l.kind == ExKind::Cardio) {
-            for (auto& s : se.log) if (s.lift == se.curLift()) text(setText(s, l.kind), rc(main.left + 20, main.top + 130, main.right, main.top + 190), 36, FG);
-        } else text(trn(L"lift.sets", done), rc(main.left + 20, main.top + 130, main.right, main.top + 190), 36, FG);
+        text(trn(L"lift.sets", done), rc(main.left + 20, main.top + 130, main.right, main.top + 190), 36, FG);
         savedLine(se.profile, rc(main.left + 20, main.top + 200, main.right, main.top + 250));
         button(B_NEXT_LIFT, rc(27, 640, 680, H - 20), tr(L"lift.next"), ST_ACCENT, true, 36);
         button(B_FINISH, rc(700, 640, W - 27, H - 20), tr(L"lift.finish"), ST_NORMAL, true, 36);
         return;
     }
-    if (l.kind == ExKind::Cardio) { drawCardio(l); return; }
     const Timer& t = g_run.timer;
     wstring setOf = tr(L"lift.setof", { std::to_wstring(done + 1), std::to_wstring(l.sets) });
     if (se.resting && t.cur()) {
@@ -1167,7 +1122,7 @@ static void liftRows(const std::vector<Lift>& lifts, const std::vector<SetLog>& 
         D2D1_RECT_F r = rc(41, y, W - 41, y + 100);
         fill(r, PANEL, 14);
         text(liftName(lifts[i]), rc(r.left + 28, r.top + 8, r.left + 560, r.top + 56), 32, FG, SEMI);
-        text(lifts[i].kind == ExKind::Cardio ? tr(L"part.cardio") : trn(L"lift.sets", n), rc(r.left + 28, r.top + 54, r.left + 560, r.bottom - 8), 24, MUTE);
+        text(trn(L"lift.sets", n), rc(r.left + 28, r.top + 54, r.left + 560, r.bottom - 8), 24, MUTE);
         text(sets, rc(r.left + 580, r.top, r.right - 28, r.bottom), 26, FG);
         y += 112;
     }
@@ -1285,14 +1240,14 @@ static void drawProgress() {
     std::sort(pts.begin(), pts.end(), [](const Point& a, const Point& b) { return a.when < b.when; });
     D2D1_RECT_F p = rc(27, cy + 80, W - 27, H - 20);
     fill(p, PANEL, 14);
-    static const wchar_t* unitKey[] = { L"progress.kg", L"progress.reps", L"progress.secs", L"progress.km", L"progress.mins" };
+    static const wchar_t* unitKey[] = { L"progress.kg", L"progress.reps", L"progress.secs" };
     label(tr(unitKey[unit]), rc(p.left + 28, p.top + 16, p.right - 28, p.top + 50));
     if (pts.empty()) return;
     D2D1_RECT_F c = rc(p.left + 110, p.top + 80, p.right - 60, p.bottom - 56);
     double lo = pts[0].v, hi = pts[0].v;
     for (auto& q : pts) { lo = std::min(lo, q.v); hi = std::max(hi, q.v); }
-    // grid lines on round numbers (steps of 5, or 1 km), an even number of them so the middle one is round too
-    double step = unit == U_KM ? 1 : 5;
+    // grid lines on round numbers (steps of 5), an even number of them so the middle one is round too
+    const double step = 5;
     lo = std::max(0.0, std::floor(lo / step - 0.5) * step);
     hi = std::ceil(hi / step + 0.5) * step;
     if ((int)std::lround((hi - lo) / step) % 2) hi += step;
@@ -1310,7 +1265,7 @@ static void drawProgress() {
         R->FillEllipse(D2D1::Ellipse(D2D1::Point2F(px(q.when), py(q.v)), 5, 5), br(ACC));
     }
     const Point& last = pts.back();
-    wstring lv = unit == U_KG || unit == U_KM ? kgText(std::round(last.v * 100) / 100) : std::to_wstring((int)std::lround(last.v));
+    wstring lv = unit == U_KG ? kgText(last.v) : std::to_wstring((int)std::lround(last.v));
     text(lv, rc(px(last.when) - 100, py(last.v) - 48, px(last.when) + 40, py(last.v) - 12), 26, FG, SEMI, 2, 2);
     wstring fmt = tr(L"history.datefmt");
     text(dateText(localTime(pts[0].when), fmt.c_str()), rc(c.left - 60, c.bottom + 10, c.left + 240, c.bottom + 42), 20, MUTE);
@@ -1340,7 +1295,6 @@ static void drawProfiles() {
     if (!g_note.empty()) text(g_note, rc(41, H - 64, W - 41, H - 20), 24, WARM, SEMI);
 }
 
-static wstring partName(int p) { return tr((L"part." + wstring(kPartId[p])).c_str()); }
 static wstring equipNames(unsigned bits) {
     wstring s;
     for (int i = 0; i < kEquip; i++)
@@ -1388,25 +1342,20 @@ static void drawExercises() {
     }
     R->PopAxisAlignedClip();
 }
-// Adding an exercise of your own, or editing one: its name, Strength or Cardio, its body part, and what it logs.
+// Adding an exercise of your own, or editing one: its name, its body part, and what it logs.
 static void drawExEdit() {
     float x = barButton(B_BACK, tr(L"btn.back"), W - 27);
     x = barButton(B_EX_SAVE, tr(L"profiles.save"), x, ST_ACCENT);
     title(tr(g_exEdit.id.empty() ? L"exedit.new" : L"exedit.edit"), x);
     label(tr(L"exedit.name"), rc(41, TOP, 660, TOP + 30));
     editBox(kProfileBox, g_exEdit.name);
-    bool cardio = g_exEdit.kind == ExKind::Cardio;
-    label(tr(L"exedit.type"), rc(41, TOP + 124, W - 41, TOP + 154));
-    chipFlow(B_EXCAT, { tr(L"pick.strength"), tr(L"pick.cardio") }, cardio, 41, TOP + 160, W - 41, TOP + 216);
-    if (!cardio) {
-        std::vector<wstring> parts, kinds;
-        for (int p = 0; p < P_CARDIO; p++) parts.push_back(partName(p));
-        for (int k = 0; k < 3; k++) kinds.push_back(tr((L"kind." + wstring(kExKindId[k])).c_str()));
-        label(tr(L"exedit.part"), rc(41, TOP + 244, W - 41, TOP + 274));
-        float y = chipFlow(B_EXPART, parts, g_exEdit.part, 41, TOP + 280, W - 41, TOP + 412);
-        label(tr(L"exedit.logs"), rc(41, y + 6, W - 41, y + 36));
-        chipFlow(B_EXKIND, kinds, (int)g_exEdit.kind, 41, y + 42, W - 41, y + 98);
-    }
+    std::vector<wstring> parts, kinds;
+    for (int p = 0; p < kParts; p++) parts.push_back(partName(p));
+    for (int k = 0; k < 3; k++) kinds.push_back(tr((L"kind." + wstring(kExKindId[k])).c_str()));
+    label(tr(L"exedit.part"), rc(41, TOP + 124, W - 41, TOP + 154));
+    float y = chipFlow(B_EXPART, parts, g_exEdit.part, 41, TOP + 160, W - 41, TOP + 292);
+    label(tr(L"exedit.logs"), rc(41, y + 6, W - 41, y + 36));
+    chipFlow(B_EXKIND, kinds, (int)g_exEdit.kind, 41, y + 42, W - 41, y + 98);
     if (!g_note.empty()) text(g_note, rc(41, H - 70, W - 41, H - 24), 24, WARM, SEMI);
 }
 // Settings → My equipment: a chip per piece, lit when the gym has it.
@@ -1543,8 +1492,8 @@ static void restEnded() {
 static void advanced() {
     stepChanged();
     if (g_run.kind == Running::STRENGTH) {
-        if (g_run.session.cardio()) { play(S_BUZZ); say(tr(L"cue.timeup")); }  // its countdown ran out; Finish logs it
-        else { play(S_ROUND); restEnded(); }
+        play(S_ROUND);
+        restEnded();
     } else if (g_run.timer.done()) {
         play(S_BUZZ);
         say(tr(L"cue.done"));
@@ -1562,7 +1511,7 @@ static void advanced() {
 static void timerTick() {
     long long now = nowMs();
     Timer& t = g_run.timer;
-    bool timing = (g_screen == RUN) || (g_screen == LIFT && (g_run.session.resting || g_run.session.cardio()));
+    bool timing = (g_screen == RUN) || (g_screen == LIFT && g_run.session.resting);
     if (!timing || t.done() || t.paused()) return;
     if (t.update(now)) { advanced(); return; }
     const Step* s = t.cur();
@@ -1598,10 +1547,6 @@ static void setScreen(Screen s) {
     if (s == LIFT_SETUP) {
         g_profiles = listProfiles();
         g_recent = recentKnown(g_run.kind == Running::STRENGTH ? g_run.session.profile : g_set.profile, 8);
-    }
-    if (s == LIFT && g_run.session.cardio()) {
-        addEdit(E_KM, kKmBox, g_km, 6);
-        addEdit(E_KCAL, kKcalBox, g_kcal, 5);
     }
     if (s == HISTORY) {
         g_hist = loadHistory(g_set.profile);
@@ -1649,7 +1594,6 @@ static void pickExercise(const wstring& id) {
     bool before = lastLift(g_run.kind == Running::STRENGTH ? g_run.session.profile : g_set.profile, id, &l, &s);
     g_liftSets = before ? std::clamp(l.sets, 1, 20) : e->sets;
     g_liftRest = before ? l.rest : e->rest;
-    g_liftTime = before ? l.secs : e->secs;
 }
 static void openLiftSetup() {  // a fresh pick
     g_liftEx.clear();
@@ -1667,14 +1611,12 @@ static void startLift() {
         g_saved = true;
     }
     Session& se = g_run.session;
-    bool cardio = e->kind == ExKind::Cardio;
     Lift l;
     l.name = exName(*e);
     l.id = e->id;
     l.kind = e->kind;
-    l.sets = cardio ? 1 : g_liftSets;
-    l.rest = cardio ? 0 : g_liftRest;
-    l.secs = cardio ? g_liftTime : 0;
+    l.sets = g_liftSets;
+    l.rest = g_liftRest;
     Lift pl;
     SetLog ps;  // the fields start at what was done last time, or the exercise's defaults
     if (lastLift(se.profile, e->id, &pl, &ps)) { se.reps = ps.reps; se.kg = ps.kg; se.secs = ps.secs; }
@@ -1682,16 +1624,6 @@ static void startLift() {
     se.lifts.push_back(l);
     se.resting = false;
     g_run.timer = Timer();
-    g_km.clear();
-    g_kcal.clear();
-    if (cardio) {  // a countdown from the time set, or a stopwatch
-        Plan p = defaultPlan(l.secs ? Mode::Countdown : Mode::Stopwatch);
-        p.warmup = 0;
-        if (l.secs) p.work = l.secs;
-        g_run.plan = p;
-        g_run.timer.start(expand(p), nowMs());
-        stepChanged();
-    }
     saveRun();
     setScreen(LIFT);
 }
@@ -1702,19 +1634,6 @@ static void setDone() {
     se.log.push_back(g);
     if (se.liftDone()) { recordSession(); se.resting = false; }
     else if (se.lifts.back().rest > 0) startRest(se.lifts.back().rest);
-    saveRun();
-}
-// Logs a cardio block as its one set: the time on the clock, and the distance and calories typed.
-static void cardioDone() {
-    Session& se = g_run.session;
-    const Timer& t = g_run.timer;
-    SetLog g = { se.curLift() };
-    g.secs = (int)((t.done() ? se.lifts.back().secs * 1000LL : t.inStep(nowMs())) / 1000);
-    g.km = std::clamp(_wtof(g_km.c_str()), 0.0, 999.0);  // shortcut: a decimal comma reads as a whole number; fine for en and zh
-    g.kcal = std::clamp(_wtoi(g_kcal.c_str()), 0, 99999);
-    se.log.push_back(g);
-    dropEdits();
-    recordSession();
     saveRun();
 }
 // Adding or editing an exercise of your own; back to `from` after.
@@ -1729,8 +1648,6 @@ static void saveExEdit() {
     if (e.name.empty()) { g_note = tr(L"setup.needname"); return; }
     for (auto& x : g_exList)
         if (x.id != e.id && lower(exName(x)) == lower(e.name)) { g_note = tr(L"exedit.taken"); return; }
-    if (e.kind == ExKind::Cardio) { e.part = P_CARDIO; e.sets = 1; e.rest = 0; if (!e.secs) e.secs = 20 * 60; }
-    else if (e.part == P_CARDIO) e.part = P_OTHER;
     if (e.kind == ExKind::Hold && !e.secs) e.secs = 30;
     auto v = g_exList;
     if (e.id.empty()) { e.id = newExerciseId(v); v.push_back(e); }
@@ -1760,12 +1677,6 @@ static void onButton(int id) {
     long long now = nowMs();
     Timer& t = g_run.timer;
     if (id >= B_HROW) { if (id - B_HROW < (int)g_hist.size()) { g_entry = id - B_HROW; setScreen(ENTRY); } return; }
-    if (id >= B_EXCAT) {  // Strength or Cardio, for an exercise of your own
-        bool cardio = id - B_EXCAT == 1;
-        if (cardio) { g_exEdit.kind = ExKind::Cardio; g_exEdit.part = P_CARDIO; }
-        else if (g_exEdit.kind == ExKind::Cardio) { g_exEdit.kind = ExKind::Weighted; g_exEdit.part = P_OTHER; }
-        return;
-    }
     if (id >= B_EXPART) { g_exEdit.part = id - B_EXPART; return; }
     if (id >= B_EXKIND) { g_exEdit.kind = (ExKind)(id - B_EXKIND); return; }
     if (id >= B_EQUIP) { g_set.equipMissing ^= 1u << (id - B_EQUIP); saveSettings(g_set); return; }
@@ -1785,7 +1696,7 @@ static void onButton(int id) {
     if (id >= B_PART) {
         if (id - B_PART >= (int)g_shownParts.size()) return;
         if (g_screen == EXERCISES) { g_manPart = g_shownParts[id - B_PART]; g_scroll = 0; }
-        else { g_pickPart = g_shownParts[id - B_PART]; g_pickLevel = 2; }
+        else { g_pickPart = g_shownParts[id - B_PART]; g_pickLevel = 1; }
         return;
     }
     if (id >= B_PSTART) { if (id - B_PSTART < (int)g_presets.size()) startWorkout(g_presets[id - B_PSTART]); return; }
@@ -1863,7 +1774,7 @@ static void onButton(int id) {
         bool up = (id - B_FIELD) % 2;
         int lo, hi, &v = fieldRef(f);
         fieldRange(f, &lo, &hi);
-        int d = f == F_CTIME ? 60 : isTime(f) ? (up ? timeStep(v, true) : timeStep(v, false)) : 1;  // cardio: whole minutes
+        int d = isTime(f) ? (up ? timeStep(v, true) : timeStep(v, false)) : 1;
         v = std::clamp(v + (up ? d : -d), lo, hi);
         return;
     }
@@ -1882,15 +1793,11 @@ static void onButton(int id) {
         return;
     case B_EXERCISES: g_manPart = P_CHEST; setScreen(EXERCISES); return;
     case B_EQUIPMENT: setScreen(EQUIPMENT); return;
-    case B_PICK_STR: g_pickLevel = 1; return;
-    case B_PICK_CARDIO: g_pickLevel = 2; g_pickPart = P_CARDIO; return;
-    case B_PICK_UP: g_pickLevel = g_pickLevel == 2 && g_pickPart != P_CARDIO ? 1 : 0; return;
+    case B_PICK_UP: g_pickLevel = 0; return;
     case B_PICK_ADD: {  // in the body part being looked at, if any
         Exercise e;
         e.own = true;
-        int part = g_screen == EXERCISES ? g_manPart : g_pickLevel == 2 ? g_pickPart : P_OTHER;
-        if (part == P_CARDIO) e.kind = ExKind::Cardio;
-        e.part = part;
+        e.part = g_screen == EXERCISES ? g_manPart : g_pickLevel == 1 ? g_pickPart : P_OTHER;
         openExEdit(e, g_screen);
         return;
     }
@@ -1905,7 +1812,6 @@ static void onButton(int id) {
         g_dialog = D_NONE;
         return;
     case B_SECS_DEC: case B_SECS_INC: se.secs = std::clamp(se.secs + (id == B_SECS_INC ? 5 : -5), 0, 3600); saveRun(); return;
-    case B_CARDIO_DONE: cardioDone(); return;
     case B_HISTORY: setScreen(HISTORY); return;
     case B_PROGRESS: setScreen(PROGRESS); return;
     case B_PROFILE: g_profiles = listProfiles(); g_dialog = D_PROFILE; return;
@@ -2011,8 +1917,6 @@ static void onEditChange(int id, const wstring& s) {
     else if (id == E_PROFILE) g_newProfile = s;
     else if (id == E_RENAME) g_renameText = s;
     else if (id == E_EXNAME) g_exEdit.name = s;
-    else if (id == E_KM) g_km = s;
-    else if (id == E_KCAL) g_kcal = s;
 }
 
 // ---- window
@@ -2053,7 +1957,7 @@ static LRESULT CALLBACK wndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         }
         timerTick();
         speechTick();
-        bool live = g_screen == RUN || (g_screen == LIFT && (g_run.session.resting || g_run.session.cardio()));
+        bool live = g_screen == RUN || (g_screen == LIFT && g_run.session.resting);
         if (live || ++ticks % 10 == 0) InvalidateRect(hwnd, nullptr, FALSE);  // the clock screens only change once a second
         if (updateState() == Update::Installing) PostQuitMessage(0);  // install.cmd /update is waiting for us to go
         return 0;
@@ -2178,24 +2082,17 @@ static int shot(const wstring& name, const wchar_t* file) {
     else if (name == L"presets") setScreen(PRESETS);
     else if (name == L"settings") { g_installed = true; setScreen(SETTINGS); }  // as installed, with Check for updates
     else if (name == L"lift-setup") { seedHistory(); openLiftSetup(); pickExercise(L"bench_press"); }
-    else if (name == L"lift-parts") { seedHistory(); openLiftSetup(); g_pickLevel = 1; }
-    else if (name == L"lift-legs") { seedHistory(); openLiftSetup(); g_pickLevel = 2; g_pickPart = P_LEGS; pickExercise(L"squat"); }
+    else if (name == L"lift-parts") { seedHistory(); openLiftSetup(); }
+    else if (name == L"lift-legs") { seedHistory(); openLiftSetup(); g_pickLevel = 1; g_pickPart = P_LEGS; pickExercise(L"squat"); }
     else if (name == L"lift-hold") {
         seedHistory();
         g_liftEx = L"plank";
         g_liftSets = 3;
         startLift();
         setDone(); g_run.timer.skip(nowMs()); advanced();
-    } else if (name == L"cardio") {
-        g_set.profile = L"Jack";
-        g_liftEx = L"bike";
-        g_liftTime = 1200;
-        startLift();
-        g_km = L"4.2";
-        at(312.4);
     } else if (name == L"exercises") { g_manPart = P_LEGS; g_exList[13].hidden = true; setScreen(EXERCISES); }
     else if (name == L"ex-edit") { Exercise e; e.own = true; e.name = L"Sled push"; e.part = P_LEGS; openExEdit(e, EXERCISES); }
-    else if (name == L"equipment") { g_set.equipMissing = EQ_CABLE | EQ_DIP | EQ_ROWER | EQ_ELLIPTICAL; setScreen(EQUIPMENT); }
+    else if (name == L"equipment") { g_set.equipMissing = EQ_CABLE | EQ_DIP; setScreen(EQUIPMENT); }
     else if (name == L"lift") lifting(1);
     else if (name == L"lift-rest") { lifting(1); setDone(); at(22); }
     else if (name == L"lift-done") lifting(4);

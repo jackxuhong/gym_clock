@@ -90,7 +90,7 @@ long long localDay(long long wall);  // local days since 1 Jan 1601, a Monday, s
 struct Week { long long day0 = 0; int workouts = 0, secs = 0; };
 std::vector<Week> weekTotals(const std::vector<Entry>& v, long long now, int n);  // the last n weeks, this one last
 struct Point { long long when; double v; };
-enum Unit { U_KG, U_REPS, U_SECS, U_KM, U_MINS };
-// One point per session with exercise `id`: its heaviest set in kg if it was ever done with weight; else the longest
-// hold, or the cardio distance (else minutes), or the total reps.
+enum Unit { U_KG, U_REPS, U_SECS };
+// One point per session with exercise `id`: its heaviest set in kg if it was ever done with weight, else its longest
+// hold, or else its total reps.
 std::vector<Point> progress(const std::vector<Entry>& v, const std::wstring& id, Unit* unit);

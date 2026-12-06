@@ -134,17 +134,15 @@ struct Timer {
 };
 
 // ---- strength sessions
-// What an exercise logs per set: reps x kg; reps, with optional added kg; seconds held; or a cardio block's time,
-// distance and calories (one "set").
-enum class ExKind { Weighted, Bodyweight, Hold, Cardio };
+// What an exercise logs per set: reps x kg; reps, with optional added kg; or seconds held.
+enum class ExKind { Weighted, Bodyweight, Hold };
 struct Lift {
     std::wstring name;   // as it was called then, in case the exercise is deleted later
     int sets = 4, rest = 60;
     std::wstring id;     // the exercise's id; empty in history from before exercises had ids
     ExKind kind = ExKind::Weighted;
-    int secs = 0;        // cardio: the countdown it was set to; 0 counts up
 };
-struct SetLog { int lift = 0, reps = 0; double kg = 0; int secs = 0; double km = 0; int kcal = 0; };  // 0: not entered
+struct SetLog { int lift = 0, reps = 0; double kg = 0; int secs = 0; };  // secs: a hold's; 0: not entered
 struct Session {
     std::wstring profile;
     std::vector<Lift> lifts;   // in the order done; the last is the current one
@@ -157,5 +155,4 @@ struct Session {
     int setsDone(int lift) const { int n = 0; for (auto& s : log) n += s.lift == lift; return n; }
     int curLift() const { return (int)lifts.size() - 1; }
     bool liftDone() const { return !lifts.empty() && setsDone(curLift()) >= lifts.back().sets; }
-    bool cardio() const { return !lifts.empty() && lifts.back().kind == ExKind::Cardio && !liftDone(); }  // its timer is on
 };
