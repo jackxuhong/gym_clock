@@ -91,3 +91,4 @@ wstring trn(const wchar_t* key, long long n, std::initializer_list<wstring> more
     args.insert(args.end(), more);
     return fill(lookup(key, n == 1 ? L".one" : L".other"), args);
 }
+std::map<wstring, wstring> langStrings(const wstring& dir, const wstring& code) { return readFile(fs::path(dir) / (code + L".txt")); }
