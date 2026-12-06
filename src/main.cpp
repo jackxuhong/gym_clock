@@ -606,7 +606,15 @@ static void drawHome() {
     x = barButton(B_SETTINGS, tr(L"home.settings"), x);
     x = barButton(B_PRESETS, tr(L"home.presets"), x);
     x = barButton(B_HISTORY, tr(L"home.history"), x);
-    x = barButton(B_PROFILE, profileName(g_set.profile), x, ST_NORMAL);  // who's training; tap to switch
+    // Who's training: the name and a down chevron, so it reads as a menu. Drawn, as not every font has a ▾.
+    wstring who = profileName(g_set.profile);
+    D2D1_RECT_F pr = rc(x - textWidth(who, 28, SEMI) - 104, BAR / 2 - 32, x, BAR / 2 + 32);
+    button(B_PROFILE, pr, L"", ST_NORMAL);
+    text(who, rc(pr.left + 28, pr.top, pr.right - 64, pr.bottom), 28, FG, SEMI, 0, 1);  // 12px slack: rounding mustn't trim it
+    float cx = pr.right - 38, cy = (pr.top + pr.bottom) / 2 + 1;
+    R->DrawLine(D2D1::Point2F(cx - 9, cy - 5), D2D1::Point2F(cx, cy + 4), br(FG), 3);
+    R->DrawLine(D2D1::Point2F(cx, cy + 4), D2D1::Point2F(cx + 9, cy - 5), br(FG), 3);
+    x = pr.left - 16;
     text(longDate(), rc(27, 0, x - 16, BAR), 30, MUTE, SEMI);
     wstring hm, ampm;
     clockParts(&hm, &ampm);
