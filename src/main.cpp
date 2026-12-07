@@ -61,7 +61,7 @@ static float g_alpha = 1, g_scale = 1, g_ox = 0, g_oy = 0;
 enum Screen { HOME, SETUP, RUN, DONE, PRESETS, SETTINGS, LIFT_SETUP, LIFT, LIFT_SUMMARY, HISTORY, ENTRY, PROGRESS, PROFILES,
              EXERCISES, EX_EDIT, EQUIPMENT };
 enum Btn { B_NONE, B_EXIT, B_EXIT_YES, B_NO, B_SETTINGS, B_PRESETS, B_BACK, B_HOME, B_START, B_SAVE, B_DELETE, B_DEL_YES,
-           B_PAUSE, B_RESUME, B_SKIP, B_RESTART, B_END, B_LAP, B_ROUND, B_H24, B_H12, B_SPEECH, B_SPEECH_OFF, B_ADD_WORK, B_ADD_REST,
+           B_PAUSE, B_RESUME, B_SKIP, B_RESTART, B_END, B_LAP, B_ROUND, B_H24, B_H12, B_KG, B_LB, B_SPEECH, B_SPEECH_OFF, B_ADD_WORK, B_ADD_REST,
            B_SETDONE, B_REST_SKIP, B_REST_ADD, B_NEXT_LIFT, B_FINISH, B_END_SESSION, B_END_YES, B_UPD_YES, B_UPD_NO, B_UPD_CHECK,
            B_REPS_DEC, B_REPS_INC, B_KG_DEC, B_KG_INC, B_HISTORY, B_PROFILE, B_PROFILES, B_PROGRESS, B_ADD_PROF, B_REN_SAVE,
            B_REN_CANCEL, B_DEL_ENTRY, B_DEL_ENTRY_YES, B_DEL_PROF_YES, B_EXERCISES, B_EQUIPMENT,
@@ -265,7 +265,15 @@ static wstring clock(long long ms) {  // whole seconds as m:ss or h:mm:ss
 }
 static wstring secsText(int s) { return clock(s * 1000LL); }
 // shortcut: both shipped languages write 62.5 with a dot; use GetNumberFormatEx if a comma-decimal language is added
-static wstring kgText(double kg) { wchar_t b[16]; swprintf(b, 16, L"%g", kg); return b; }
+static wstring numText(double v) { wchar_t b[16]; swprintf(b, 16, L"%g", v); return b; }
+static wstring kgText(double kg) { return numText(shownWeight(kg, g_set.lb)); }  // in the unit chosen in Settings
+// A string with a weight unit in it: its `.lb` version when weights are in lb.
+static wstring wtr(const wchar_t* key, std::initializer_list<wstring> args = {}) {
+    return tr((wstring(key) + (g_set.lb ? L".lb" : L"")).c_str(), args);
+}
+static wstring kindName(int k) {
+    return k == (int)ExKind::Weighted ? wtr(L"kind.weighted") : tr((L"kind." + wstring(kExKindId[k])).c_str());
+}
 
 static void hit(int id, D2D1_RECT_F r, float rad) {
     D2D1_RECT_F t = r;  // in a list, only the part that shows can be tapped
@@ -963,7 +971,7 @@ static void drawSettings() {
     x = barButton(B_EXERCISES, tr(L"set.exercises"), x);
     x = barButton(B_PROFILES, tr(L"set.profiles"), x);
     title(tr(L"home.settings"), x);
-    float y = TOP, rh = 74, cx = 460;
+    float y = TOP, rh = 66, cx = 460;  // nine rows fit above the version line
     auto row = [&](const wchar_t* key) { label(tr(key), rc(41, y, cx - 20, y + rh - 12), FG, 28); };
     row(L"set.language");
     float cxx = cx;
@@ -973,6 +981,10 @@ static void drawSettings() {
     row(L"set.clock");
     cxx = chip(B_H24, cx, y + 8, tr(L"set.h24"), g_set.h24, W - 41) + 12;
     chip(B_H12, cxx, y + 8, tr(L"set.h12"), !g_set.h24, W - 41);
+    y += rh;
+    row(L"set.weight");
+    cxx = chip(B_KG, cx, y + 8, tr(L"set.kg"), !g_set.lb, W - 41) + 12;
+    chip(B_LB, cxx, y + 8, tr(L"set.lb"), g_set.lb, W - 41);
     y += rh;
     row(L"set.digits");
     for (int i = 0; i < 6; i++) {
@@ -1139,7 +1151,7 @@ static void drawLiftSetup() {
 static wstring setText(const SetLog& s, ExKind k) {
     if (k == ExKind::Hold) return tr(L"lift.secsval", { s.secs ? std::to_wstring(s.secs) : L"–" });
     wstring r = s.reps ? std::to_wstring(s.reps) : L"–";
-    return s.kg > 0 ? tr(L"lift.setval", { r, kgText(s.kg) }) : tr(L"lift.repsonly", { r });
+    return s.kg > 0 ? wtr(L"lift.setval", { r, kgText(s.kg) }) : tr(L"lift.repsonly", { r });
 }
 static void drawLift() {
     long long now = nowMs();
@@ -1191,8 +1203,8 @@ static void drawLift() {
     }
     label(tr(L"lift.reps"), rc(p.left + 28, p.top + 20, p.right - 28, p.top + 56));
     stepper(B_REPS_DEC, B_REPS_INC, rc(p.left + 28, p.top + 66, p.right - 28, p.top + 186), se.reps ? std::to_wstring(se.reps) : L"–", se.reps > 0, se.reps < 999, 64);
-    label(tr(l.kind == ExKind::Bodyweight ? L"lift.addedkg" : L"lift.weight"), rc(p.left + 28, p.top + 236, p.right - 28, p.top + 272));
-    stepper(B_KG_DEC, B_KG_INC, rc(p.left + 28, p.top + 282, p.right - 28, p.top + 402), se.kg > 0 ? kgText(se.kg) : L"–", se.kg > 0, se.kg < 999, 56);
+    label(wtr(l.kind == ExKind::Bodyweight ? L"lift.addedkg" : L"lift.weight"), rc(p.left + 28, p.top + 236, p.right - 28, p.top + 272));
+    stepper(B_KG_DEC, B_KG_INC, rc(p.left + 28, p.top + 282, p.right - 28, p.top + 402), se.kg > 0 ? kgText(se.kg) : L"–", se.kg > 0, shownWeight(se.kg, g_set.lb) < 999, 56);
 }
 
 // A row per exercise with its sets, from `top` down to `bottom`, scrolling if they don't fit.
@@ -1329,8 +1341,9 @@ static void drawProgress() {
     std::sort(pts.begin(), pts.end(), [](const Point& a, const Point& b) { return a.when < b.when; });
     D2D1_RECT_F p = rc(27, cy + 80, W - 27, H - 20);
     fill(p, PANEL, 14);
+    if (unit == U_KG) for (auto& q : pts) q.v = shownWeight(q.v, g_set.lb);  // charted in the unit shown
     static const wchar_t* unitKey[] = { L"progress.kg", L"progress.reps", L"progress.secs" };
-    label(tr(unitKey[unit]), rc(p.left + 28, p.top + 16, p.right - 28, p.top + 50));
+    label(unit == U_KG ? wtr(unitKey[unit]) : tr(unitKey[unit]), rc(p.left + 28, p.top + 16, p.right - 28, p.top + 50));
     if (pts.empty()) return;
     D2D1_RECT_F c = rc(p.left + 110, p.top + 80, p.right - 60, p.bottom - 56);
     double lo = pts[0].v, hi = pts[0].v;
@@ -1345,7 +1358,7 @@ static void drawProgress() {
     for (int g = 0; g <= 2; g++) {
         double v = lo + (hi - lo) * g / 2;
         fill(rc(c.left, py(v), c.right, py(v) + 1), LINE);
-        text(kgText(v), rc(p.left + 16, py(v) - 16, c.left - 16, py(v) + 16), 20, MUTE, REG, 2);
+        text(numText(v), rc(p.left + 16, py(v) - 16, c.left - 16, py(v) + 16), 20, MUTE, REG, 2);
     }
     for (size_t i = 1; i < pts.size(); i++)
         R->DrawLine(D2D1::Point2F(px(pts[i - 1].when), py(pts[i - 1].v)), D2D1::Point2F(px(pts[i].when), py(pts[i].v)), br(ACC), 2);
@@ -1354,7 +1367,7 @@ static void drawProgress() {
         R->FillEllipse(D2D1::Ellipse(D2D1::Point2F(px(q.when), py(q.v)), 5, 5), br(ACC));
     }
     const Point& last = pts.back();
-    wstring lv = unit == U_KG ? kgText(last.v) : std::to_wstring((int)std::lround(last.v));
+    wstring lv = unit == U_KG ? numText(last.v) : std::to_wstring((int)std::lround(last.v));
     text(lv, rc(px(last.when) - 100, py(last.v) - 48, px(last.when) + 40, py(last.v) - 12), 26, FG, SEMI, 2, 2);
     wstring fmt = tr(L"history.datefmt");
     text(dateText(localTime(pts[0].when), fmt.c_str()), rc(c.left - 60, c.bottom + 10, c.left + 240, c.bottom + 42), 20, MUTE);
@@ -1421,7 +1434,7 @@ static void drawExercises() {
         fill(r, PANEL, 14);
         bool on = onLists(e);
         text(exName(e), rc(r.left + 28, r.top, r.left + 520, r.bottom), 28, on ? FG : MUTE, SEMI);
-        wstring sub = tr((L"kind." + wstring(kExKindId[(int)e.kind])).c_str());
+        wstring sub = kindName((int)e.kind);
         if (e.need) sub += L" · " + tr(L"exl.needs", { e.alt ? tr(L"exl.or", { equipNames(e.need), equipNames(e.alt) }) : equipNames(e.need) });
         if (e.hidden) sub = tr(L"exl.hidden") + L" · " + sub;
         float br2 = r.right - 16;
@@ -1442,7 +1455,7 @@ static void drawExEdit() {
     editBox(kProfileBox, g_exEdit.name);
     std::vector<wstring> parts, kinds;
     for (int p = 0; p < kParts; p++) parts.push_back(partName(p));
-    for (int k = 0; k < 3; k++) kinds.push_back(tr((L"kind." + wstring(kExKindId[k])).c_str()));
+    for (int k = 0; k < 3; k++) kinds.push_back(kindName(k));
     label(tr(L"exedit.part"), rc(41, TOP + 124, W - 41, TOP + 154));
     float y = chipFlow(B_EXPART, parts, g_exEdit.part, 41, TOP + 160, W - 41, TOP + 292);
     label(tr(L"exedit.logs"), rc(41, y + 6, W - 41, y + 36));
@@ -2013,13 +2026,19 @@ static void onButton(int id) {
     case B_ROUND: g_run.amrapRounds++; saveRun(); return;
     case B_LAP: g_run.laps.push_back(t.inStep(now)); saveRun(); return;
     case B_H24: case B_H12: g_set.h24 = id == B_H24; saveSettings(g_set); return;
+    case B_KG: case B_LB: g_set.lb = id == B_LB; saveSettings(g_set); return;
     case B_SPEECH: g_set.speech = !g_set.speech; saveSettings(g_set); return;
     case B_SPEECH_OFF: g_set.speech = false; saveSettings(g_set); return;
     case B_SETDONE: setDone(); return;
     case B_REST_SKIP: t.skip(now); advanced(); return;
     case B_REST_ADD: if (auto* s = t.cur()) { t.steps[t.idx].secs = s->secs + 30; g_run.plan.work = t.steps[t.idx].secs; stepChanged(); saveRun(); } return;
     case B_REPS_DEC: case B_REPS_INC: se.reps = std::clamp(se.reps + (id == B_REPS_INC ? 1 : -1), 0, 999); saveRun(); return;
-    case B_KG_DEC: case B_KG_INC: se.kg = std::clamp(se.kg + (id == B_KG_INC ? 2.5 : -2.5), 0.0, 999.0); saveRun(); return;
+    case B_KG_DEC: case B_KG_INC: {  // 2.5 kg or 5 lb a tap, in the unit shown
+        double d = g_set.lb ? 5 : 2.5;
+        se.kg = weightKg(std::clamp(shownWeight(se.kg, g_set.lb) + (id == B_KG_INC ? d : -d), 0.0, 999.0), g_set.lb);
+        saveRun();
+        return;
+    }
     case B_NEXT_LIFT: openLiftSetup(); return;
     case B_FINISH: endSession(); return;
     case B_END_SESSION: g_dialog = D_END_SESSION; return;

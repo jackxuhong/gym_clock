@@ -183,6 +183,16 @@ int main() {
         CHECK(nameIn({ { L"en", L"" }, { L"zh-Hans", L"Z" } }, L"en", order) == L"Z");  // an empty name doesn't count
         CHECK(nameIn({ { L"en", L"E" }, { L"zh-Hans", L"Z" } }, L"fr", { L"zh-Hans", L"en" }) == L"Z");
     }
+    {   // a weight entered in lb or kg, saved as kg to 0.1 (as history does), shows as the same number again
+        bool same = true;
+        for (int lb = 0; lb <= 1; lb++)
+            for (double v = 0; v <= 999; v += lb ? 0.5 : 0.1) {
+                double saved = std::round(weightKg(v, lb) * 10) / 10;
+                same &= std::abs(shownWeight(saved, lb) - v) < 1e-9;
+            }
+        CHECK(same);
+        CHECK(shownWeight(60, true) == 132.5 && shownWeight(61.25, false) == 61.3);  // 132.28 lb; kg to 0.1
+    }
     {   // rounds done when a workout ends part way
         auto t = expand(defaultPlan(Mode::Tabata));  // warm-up, then work/rest per round
         CHECK(roundsDone(t, 0) == 0 && roundsDone(t, 2) == 1 && roundsDone(t, 3) == 1 && roundsDone(t, (int)t.size()) == 8);
