@@ -26,6 +26,7 @@ struct Settings {
     bool speech = true;
     std::map<std::wstring, std::wstring> voice;  // language code -> chosen voice's name; none: the first one
     std::wstring profile = L"Guest";              // who's training
+    bool lb = false;                              // weights shown in pounds; always saved in kg
     unsigned equipMissing = 0;                    // Equip bits of what the gym doesn't have
 };
 Settings loadSettings();
@@ -99,6 +100,9 @@ struct Week { long long day0 = 0; int workouts = 0, secs = 0; };
 std::vector<Week> weekTotals(const std::vector<Entry>& v, long long now, int n);  // the last n weeks, this one last
 struct Point { long long when; double v; };
 enum Unit { U_KG, U_REPS, U_SECS };
+// A weight as shown: kg to 0.1, as saved; lb to the half pound, which undoes saving in kg to 0.1 (at most 0.11 lb).
+double shownWeight(double kg, bool lb);
+double weightKg(double shown, bool lb);  // back to kg
 // One point per session with exercise `id`: its heaviest set in kg if it was ever done with weight, else its longest
 // hold, or else its total reps.
 std::vector<Point> progress(const std::vector<Entry>& v, const std::wstring& id, Unit* unit);

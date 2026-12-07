@@ -63,6 +63,10 @@ static std::vector<wstring> split(const wstring& s, wchar_t sep, size_t maxParts
     return v;
 }
 
+static const double LB_PER_KG = 2.20462262185;
+double shownWeight(double kg, bool lb) { return lb ? std::round(kg * LB_PER_KG * 2) / 2 : std::round(kg * 10) / 10; }
+double weightKg(double shown, bool lb) { return lb ? shown / LB_PER_KG : shown; }
+
 // ---- settings
 Settings loadSettings() {
     Settings s;
@@ -70,6 +74,7 @@ Settings loadSettings() {
         if (k == L"lang") s.lang = v;
         else if (k == L"digit") s.digit = num(v);
         else if (k == L"h24") s.h24 = num(v) != 0;
+        else if (k == L"lb") s.lb = num(v) != 0;
         else if (k == L"vol_beep") s.volBeep = num(v);
         else if (k == L"vol_round") s.volRound = num(v);
         else if (k == L"vol_buzz") s.volBuzz = num(v);
@@ -85,7 +90,7 @@ Settings loadSettings() {
     return s;
 }
 bool saveSettings(const Settings& s) {
-    wstring t = kv(L"lang", s.lang) + kv(L"digit", s.digit) + kv(L"h24", s.h24) + kv(L"vol_beep", s.volBeep) +
+    wstring t = kv(L"lang", s.lang) + kv(L"digit", s.digit) + kv(L"h24", s.h24) + kv(L"lb", s.lb) + kv(L"vol_beep", s.volBeep) +
                 kv(L"vol_round", s.volRound) + kv(L"vol_buzz", s.volBuzz) + kv(L"vol_voice", s.volVoice) +
                 kv(L"spoken_beep", s.spoken[0]) + kv(L"spoken_round", s.spoken[1]) + kv(L"spoken_buzz", s.spoken[2]) +
                 kv(L"speech", s.speech) + kv(L"profile", s.profile) + kv(L"equip_missing", (long long)s.equipMissing);

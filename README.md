@@ -49,7 +49,8 @@ with the right time left after a crash or restart.
 
 **Exercises:** Strength picks from 39 built-in exercises (`src/exercises.h`): your recent ones first, else a body part,
 then the exercise. Each logs what suits it: reps × kg, bodyweight reps (with optional added kg), or seconds held. Sets,
-reps, weight and rest start at what that person did last time, or at the exercise's defaults.
+reps, weight and rest start at what that person did last time, or at the exercise's defaults. Weights are in kg or lb
+(Settings → Weight). They're always saved in kg, so switching changes nothing that was logged.
 Settings → Exercises adds your own, edits or deletes them, and hides built-in ones; Settings → My equipment hides
 exercises that need something your gym doesn't have.
 
