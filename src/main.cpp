@@ -303,6 +303,8 @@ static void stepper(int decId, int incId, D2D1_RECT_F r, const wstring& v, bool 
     float h = r.bottom - r.top;
     button(decId, rc(r.left, r.top, r.left + h, r.bottom), L"−", ST_NORMAL, canDec, 40);
     button(incId, rc(r.right - h, r.top, r.right, r.bottom), L"+", ST_NORMAL, canInc, 40);
+    float avail = r.right - r.left - 2 * h - 12, tw = textWidth(v, size, SEMI);
+    if (tw > avail) size = std::floor(size * avail / tw);  // shrink a long value to fit, not "1…"; whole sizes keep fmt's cache small
     text(v, rc(r.left + h, r.top, r.right - h, r.bottom), size, FG, SEMI, 1, 1);
 }
 // A list in `r`, `h` tall: clips drawing to r and returns how far it's scrolled, to subtract from each row's y.
@@ -2259,6 +2261,7 @@ static int shot(const wstring& name, const wchar_t* file) {
     else if (name == L"ex-edit") { Exercise e; e.own = true; e.name = L"Sled push"; e.part = P_LEGS; openExEdit(e, EXERCISES); }
     else if (name == L"equipment") { g_set.equipMissing = EQ_CABLE | EQ_DIP; setScreen(EQUIPMENT); }
     else if (name == L"lift") lifting(1);
+    else if (name == L"lift-heavy") { lifting(1); g_run.session.reps = 999; g_run.session.kg = 997.5; }  // the widest values
     else if (name == L"lift-rest") { lifting(1); setDone(); at(22); }
     else if (name == L"lift-done") lifting(4);
     else if (name == L"lift-summary") {
