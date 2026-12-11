@@ -2040,7 +2040,12 @@ static void onButton(int id) {
         saveRun();
         return;
     }
-    case B_NEXT_LIFT: openLiftSetup(); return;
+    case B_NEXT_LIFT: {  // back to the finished exercise's body part, for another from the same group
+        const Exercise* e = findEx(se.lifts.back().id);
+        openLiftSetup();
+        if (e) { g_pickLevel = 1; g_pickPart = e->part; }
+        return;
+    }
     case B_FINISH: endSession(); return;
     case B_ONE_MORE:  // one set more than planned, after the usual rest
         se.lifts.back().sets++;
@@ -2293,7 +2298,7 @@ static int shot(const wstring& name, const wchar_t* file) {
     else if (name == L"lift-more-done") {  // the 5th set done: complete again, with +1 set again
         lifting(4);
         onButton(B_ONE_MORE); g_run.timer.skip(nowMs()); advanced(); setDone();
-    }
+    } else if (name == L"lift-next") { lifting(4); onButton(B_NEXT_LIFT); }  // back at Chest, the bench's part
     else if (name == L"lift-summary") {
         lifting(4);
         g_liftEx = L"squat";
