@@ -143,6 +143,7 @@ lift.addrest = +30 秒
 lift.complete = {0} 完成
 lift.next = 下一个动作
 lift.finish = 结束训练
+lift.onemore = +1 组
 lift.summary = {0} 的训练
 lift.addedkg = 附加重量（公斤）
 lift.addedkg.lb = 附加重量（磅）
