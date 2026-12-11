@@ -2039,7 +2039,12 @@ static void onButton(int id) {
         saveRun();
         return;
     }
-    case B_NEXT_LIFT: openLiftSetup(); return;
+    case B_NEXT_LIFT: {  // back to the finished exercise's body part, for another from the same group
+        const Exercise* e = findEx(se.lifts.back().id);
+        openLiftSetup();
+        if (e) { g_pickLevel = 1; g_pickPart = e->part; }
+        return;
+    }
     case B_FINISH: endSession(); return;
     case B_END_SESSION: g_dialog = D_END_SESSION; return;
     case B_END_YES: endSession(); return;
@@ -2283,6 +2288,7 @@ static int shot(const wstring& name, const wchar_t* file) {
     else if (name == L"lift-heavy") { lifting(1); g_run.session.reps = 999; g_run.session.kg = 997.5; }  // the widest values
     else if (name == L"lift-rest") { lifting(1); setDone(); at(22); }
     else if (name == L"lift-done") lifting(4);
+    else if (name == L"lift-next") { lifting(4); onButton(B_NEXT_LIFT); }  // back at Chest, the bench's part
     else if (name == L"lift-summary") {
         lifting(4);
         g_liftEx = L"squat";
