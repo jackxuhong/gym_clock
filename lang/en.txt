@@ -154,6 +154,7 @@ lift.addrest = +30 s
 lift.complete = {0} done
 lift.next = Next exercise
 lift.finish = Finish session
+lift.onemore = +1 set
 lift.summary = {0}'s session
 lift.addedkg = ADDED WEIGHT (KG)
 lift.addedkg.lb = ADDED WEIGHT (LB)

@@ -62,7 +62,7 @@ enum Screen { HOME, SETUP, RUN, DONE, PRESETS, SETTINGS, LIFT_SETUP, LIFT, LIFT_
              EXERCISES, EX_EDIT, EQUIPMENT };
 enum Btn { B_NONE, B_EXIT, B_EXIT_YES, B_NO, B_SETTINGS, B_PRESETS, B_BACK, B_HOME, B_START, B_SAVE, B_DELETE, B_DEL_YES,
            B_PAUSE, B_RESUME, B_SKIP, B_RESTART, B_END, B_LAP, B_ROUND, B_H24, B_H12, B_KG, B_LB, B_SPEECH, B_SPEECH_OFF, B_ADD_WORK, B_ADD_REST,
-           B_SETDONE, B_REST_SKIP, B_REST_ADD, B_NEXT_LIFT, B_FINISH, B_END_SESSION, B_END_YES, B_UPD_YES, B_UPD_NO, B_UPD_CHECK,
+           B_SETDONE, B_REST_SKIP, B_REST_ADD, B_NEXT_LIFT, B_FINISH, B_ONE_MORE, B_END_SESSION, B_END_YES, B_UPD_YES, B_UPD_NO, B_UPD_CHECK,
            B_REPS_DEC, B_REPS_INC, B_KG_DEC, B_KG_INC, B_HISTORY, B_PROFILE, B_PROFILES, B_PROGRESS, B_ADD_PROF, B_REN_SAVE,
            B_REN_CANCEL, B_DEL_ENTRY, B_DEL_ENTRY_YES, B_DEL_PROF_YES, B_EXERCISES, B_EQUIPMENT,
            B_PICK_UP, B_PICK_ADD, B_EX_SAVE, B_SECS_DEC, B_SECS_INC, B_DEL_EX_YES,
@@ -1165,8 +1165,9 @@ static void drawLift() {
         text(tr(L"lift.complete", { liftName(l) }), rc(main.left + 20, main.top + 40, main.right, main.top + 120), 52, GREEN, SEMI);
         text(trn(L"lift.sets", done), rc(main.left + 20, main.top + 130, main.right, main.top + 190), 36, FG);
         savedLine(se.profile, rc(main.left + 20, main.top + 200, main.right, main.top + 250));
-        button(B_NEXT_LIFT, rc(27, 640, 680, H - 20), tr(L"lift.next"), ST_ACCENT, true, 36);
-        button(B_FINISH, rc(700, 640, W - 27, H - 20), tr(L"lift.finish"), ST_NORMAL, true, 36);
+        button(B_NEXT_LIFT, rc(27, 640, 560, H - 20), tr(L"lift.next"), ST_ACCENT, true, 36);
+        button(B_ONE_MORE, rc(580, 640, 920, H - 20), tr(L"lift.onemore"), ST_NORMAL, true, 36);
+        button(B_FINISH, rc(940, 640, W - 27, H - 20), tr(L"lift.finish"), ST_NORMAL, true, 36);
         return;
     }
     const Timer& t = g_run.timer;
@@ -2046,6 +2047,11 @@ static void onButton(int id) {
         return;
     }
     case B_FINISH: endSession(); return;
+    case B_ONE_MORE:  // one set more than planned, after the usual rest
+        se.lifts.back().sets++;
+        if (se.lifts.back().rest > 0) startRest(se.lifts.back().rest);
+        saveRun();
+        return;
     case B_END_SESSION: g_dialog = D_END_SESSION; return;
     case B_END_YES: endSession(); return;
     }
@@ -2288,7 +2294,11 @@ static int shot(const wstring& name, const wchar_t* file) {
     else if (name == L"lift-heavy") { lifting(1); g_run.session.reps = 999; g_run.session.kg = 997.5; }  // the widest values
     else if (name == L"lift-rest") { lifting(1); setDone(); at(22); }
     else if (name == L"lift-done") lifting(4);
-    else if (name == L"lift-next") { lifting(4); onButton(B_NEXT_LIFT); }  // back at Chest, the bench's part
+    else if (name == L"lift-more") { lifting(4); onButton(B_ONE_MORE); at(30); }  // resting before a 5th set of 4
+    else if (name == L"lift-more-done") {  // the 5th set done: complete again, with +1 set again
+        lifting(4);
+        onButton(B_ONE_MORE); g_run.timer.skip(nowMs()); advanced(); setDone();
+    } else if (name == L"lift-next") { lifting(4); onButton(B_NEXT_LIFT); }  // back at Chest, the bench's part
     else if (name == L"lift-summary") {
         lifting(4);
         g_liftEx = L"squat";
