@@ -283,16 +283,46 @@ static void hit(int id, D2D1_RECT_F r, float rad) {
     if (g_pressed == id) { g_br->SetColor(D2D1::ColorF(0xFFFFFF, 0.12f)); R->FillRoundedRectangle(D2D1::RoundedRect(r, rad, rad), g_br.Get()); }
 }
 enum { ST_NORMAL, ST_ACCENT, ST_GHOST, ST_DANGER, ST_GO };
-static void button(int id, D2D1_RECT_F r, const wstring& label, int style, bool enabled = true, float size = 28) {
+// A body part's icon in `box`: a little figure with that part in `hi`, the rest in `base`; Other is a dumbbell.
+static void partIcon(int p, D2D1_RECT_F box, UINT32 base, UINT32 hi) {
+    float u = (box.bottom - box.top) / 16, cx = (box.left + box.right) / 2, t = box.top;
+    auto bar = [&](float l, float tp, float r, float b, UINT32 c, float rad) {
+        R->FillRoundedRectangle(D2D1::RoundedRect(rc(cx + l * u, t + tp * u, cx + r * u, t + b * u), rad * u, rad * u), br(c));
+    };
+    if (p == P_OTHER) {
+        bar(-4.5f, 7.3f, 4.5f, 8.7f, hi, 0.5f);
+        for (int s = -1; s <= 1; s += 2) {  // a big plate and a small one each side
+            bar(s * 3.8f - 0.9f, 4.5f, s * 3.8f + 0.9f, 11.5f, hi, 0.6f);
+            bar(s * 2.4f - 0.6f, 5.5f, s * 2.4f + 0.6f, 10.5f, hi, 0.5f);
+        }
+        return;
+    }
+    R->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, t + 1.8f * u), 1.6f * u, 1.6f * u), br(base));
+    bar(-2.6f, 4.2f, 2.6f, 9.8f, p == P_BACK ? hi : base, 1);
+    for (int s = -1; s <= 1; s += 2) {
+        bar(std::min(s * 3.2f, s * 4.4f), 4.4f, std::max(s * 3.2f, s * 4.4f), 10, p == P_ARMS ? hi : base, 0.6f);
+        bar(std::min(s * 0.3f, s * 2.3f), 10.2f, std::max(s * 0.3f, s * 2.3f), 16, p == P_LEGS ? hi : base, 0.8f);
+        if (p == P_SHOULDERS) R->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx + s * 3.1f * u, t + 4.9f * u), 1.3f * u, 1.3f * u), br(hi));
+        if (p == P_CHEST) bar(std::min(s * 0.2f, s * 2.4f), 4.6f, std::max(s * 0.2f, s * 2.4f), 7.4f, hi, 0.8f);
+        if (p == P_CORE) for (int k = 0; k < 3; k++) bar(std::min(s * 0.15f, s * 1.9f), 6.4f + k * 1.1f, std::max(s * 0.15f, s * 1.9f), 7.3f + k * 1.1f, hi, 0.25f);
+    }
+    if (p == P_BACK) bar(-0.25f, 4.6f, 0.25f, 9.4f, base, 0.25f);  // the spine, so it reads as a back, not a chest
+}
+static void button(int id, D2D1_RECT_F r, const wstring& label, int style, bool enabled = true, float size = 28, int icon = -1) {
     float a = g_alpha;
     if (!enabled) g_alpha = a * 0.35f;
     if (style == ST_GHOST) outline(r, LINE, 12, 2);
     else fill(r, style == ST_ACCENT ? ACC : style == ST_DANGER ? RED : style == ST_GO ? GREEN : LINE, 12);
     if (enabled) hit(id, r, 12);
+    D2D1_RECT_F lr = r;
+    if (icon >= 0) {  // a body part's icon on the left, the label beside it
+        partIcon(icon, rc(r.left + 14, r.top + 8, r.left + 58, r.bottom - 8), MUTE, ACC);
+        lr.left += 52;
+    }
     // Shrink a label that doesn't fit rather than clip it: a translation may be longer.
-    float tw = textWidth(label, size, SEMI), room = r.right - r.left - 24;
+    float tw = textWidth(label, size, SEMI), room = lr.right - lr.left - 24;
     if (tw > room) size *= room / tw;
-    text(label, r, size, style == ST_NORMAL || style == ST_GHOST ? FG : INK, SEMI, 1, 1);
+    text(label, lr, size, style == ST_NORMAL || style == ST_GHOST ? FG : INK, SEMI, 1, 1);
     g_alpha = a;
 }
 // Button sized to its label, ending at `right`; returns where the next one should end.
@@ -335,13 +365,18 @@ static void endScroll() {
     float y = a.r.top + (view - bar) * g_offs[a.id] / a.max;
     fill(rc(a.r.right + 6, y, a.r.right + 12, y + bar), MUTE, 3);
 }
-// A chip sized to its text at (x, y); returns its right edge.
-static float chip(int id, float x, float y, const wstring& s, bool on, float maxRight) {
-    float w = std::min(textWidth(s, 24, SEMI) + 40, maxRight - x);
+// A chip sized to its text at (x, y), with a body part's icon before it if `icon` isn't -1; returns its right edge.
+static float chip(int id, float x, float y, const wstring& s, bool on, float maxRight, int icon = -1) {
+    float w = std::min(textWidth(s, 24, SEMI) + 40 + (icon >= 0 ? 32 : 0), maxRight - x);
     D2D1_RECT_F r = rc(x, y, x + w, y + 56);
     if (on) fill(r, ACC, 28); else outline(r, LINE, 28, 2);
     hit(id, r, 28);
-    text(s, inset(r, 14), 24, on ? INK : FG, SEMI, 1, 1);
+    D2D1_RECT_F t = inset(r, 14);
+    if (icon >= 0) {
+        partIcon(icon, rc(r.left + 14, r.top + 7, r.left + 42, r.bottom - 7), on ? 0x9A6A1E : MUTE, on ? INK : ACC);
+        t.left += 32;
+    }
+    text(s, t, 24, on ? INK : FG, SEMI, 1, 1);
     return r.right;
 }
 static void modalShade() {
@@ -1028,11 +1063,13 @@ static void drawSettings() {
 }
 
 // Where `labels` go as chips wrapping at `width`: each one's (x, y) from the top left. Returns their height.
-static float chipLayout(const std::vector<wstring>& labels, float width, std::vector<D2D1_POINT_2F>* at) {
+// `icons`, if given, are their body parts' icons.
+static float chipLayout(const std::vector<wstring>& labels, float width, std::vector<D2D1_POINT_2F>* at,
+                        const std::vector<int>* icons = nullptr) {
     float cx = 0, cy = 0;
     at->clear();
     for (auto& s : labels) {
-        float w = std::min(textWidth(s, 24, SEMI) + 40, width);
+        float w = std::min(textWidth(s, 24, SEMI) + 40 + (icons ? 32 : 0), width);
         if (cx + w > width && cx > 0) { cx = 0; cy += 66; }
         at->push_back({ cx, cy });
         cx += w + 12;
@@ -1042,12 +1079,13 @@ static float chipLayout(const std::vector<wstring>& labels, float width, std::ve
 // `labels` as chips in (left, top, right, bottom), wrapping, with ids baseId + i and the one at `lit` lit. They scroll
 // (as area `scrollId`) when they don't fit. Returns the y below them.
 static float chipFlow(int baseId, const std::vector<wstring>& labels, int lit, float left, float top, float right, float bottom,
-                      int scrollId = SC_TOP) {
+                      int scrollId = SC_TOP, const std::vector<int>* icons = nullptr) {
     std::vector<D2D1_POINT_2F> at;
-    float h = chipLayout(labels, right - left, &at);
+    float h = chipLayout(labels, right - left, &at, icons);
     bool scroll = top + h > bottom;
     float off = scroll ? beginScroll(scrollId, rc(left, top, right, bottom), h) : 0;
-    for (size_t i = 0; i < labels.size(); i++) chip(baseId + (int)i, left + at[i].x, top + at[i].y - off, labels[i], (int)i == lit, right);
+    for (size_t i = 0; i < labels.size(); i++)
+        chip(baseId + (int)i, left + at[i].x, top + at[i].y - off, labels[i], (int)i == lit, right, icons ? (*icons)[i] : -1);
     if (scroll) endScroll();
     return labels.empty() ? top : (scroll ? bottom : top + h) + 10;
 }
@@ -1094,20 +1132,21 @@ static void drawPicker(float left, float top, float right, float bottom) {
         float h = chipLayout(names, right - left, &at), partsY = names.empty() ? 0 : h + 10;
         g_shownParts.clear();
         for (int p = 0; p < kParts; p++) if (!exercisesIn(p, false).empty()) g_shownParts.push_back(p);
-        const float gap = 16, bw = (right - left - 2 * gap) / 3, bh = 72;  // three to a row
+        const float gap = 16, bw = (right - left - 2 * gap) / 3, bh = 88;  // three to a row
         float addY = partsY + ((g_shownParts.size() + 2) / 3) * (bh + gap);
         float y0 = top - beginScroll(SC_PICK, rc(left, top, right, bottom), addY + 64);
         for (size_t i = 0; i < names.size(); i++) chip(B_RECENT + (int)i, left + at[i].x, y0 + at[i].y, names[i], (int)i == lit, right);
         for (size_t i = 0; i < g_shownParts.size(); i++) {
             float l = left + (i % 3) * (bw + gap), t = y0 + partsY + (i / 3) * (bh + gap);
-            button(B_PART + (int)i, rc(l, t, l + bw, t + bh), partName(g_shownParts[i]), ST_NORMAL, true, 28);
+            button(B_PART + (int)i, rc(l, t, l + bw, t + bh), partName(g_shownParts[i]), ST_NORMAL, true, 28, g_shownParts[i]);
         }
         button(B_PICK_ADD, rc(left, y0 + addY, right, y0 + addY + 64), tr(L"pick.add"), ST_GHOST, true, 26);
         endScroll();
         return;
     }
     backChip(B_PICK_UP, left, top);
-    text(partName(g_pickPart), rc(left + 76, top, right, top + 56), 28, FG, SEMI);
+    partIcon(g_pickPart, rc(left + 72, top + 6, left + 108, top + 50), MUTE, ACC);
+    text(partName(g_pickPart), rc(left + 120, top, right, top + 56), 28, FG, SEMI);
     std::vector<wstring> names;
     int lit = -1;
     g_shownEx = exercisesIn(g_pickPart, false);
@@ -1422,7 +1461,7 @@ static void drawExercises() {
             g_shownParts.push_back(p);
             parts.push_back(partName(p));
         }
-    float top = chipFlow(B_PART, parts, lit, 41, TOP, W - 41, TOP + 132) + 4;
+    float top = chipFlow(B_PART, parts, lit, 41, TOP, W - 41, TOP + 132, SC_TOP, &g_shownParts) + 4;
     g_shownEx = exercisesIn(g_manPart, true);
     const float rowH = 76;
     D2D1_RECT_F list = rc(27, top, W - 27, H - 20);
